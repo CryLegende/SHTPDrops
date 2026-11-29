@@ -501,8 +501,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private void loadDropSettings() {
         indirect = IndirectSettings.load(getConfig().getConfigurationSection("drops-indirects"), getLogger()::warning);
         String name = getConfig().getString("son-ramassage.nom", "ENTITY_ITEM_PICKUP");
-        Sound sound = name == null || name.isBlank() ? null : soundNamed(name);
-        if (sound == null && name != null && !name.isBlank()) {
+        boolean silent = name == null || name.isBlank() || name.trim().equalsIgnoreCase("none");
+        Sound sound = silent ? null : soundNamed(name);
+        if (sound == null && !silent) {
             getLogger().warning("son-ramassage.nom : son inconnu « " + name + " », ENTITY_ITEM_PICKUP à la place.");
             sound = Sound.ENTITY_ITEM_PICKUP;
         }

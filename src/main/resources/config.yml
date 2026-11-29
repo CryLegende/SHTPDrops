@@ -60,7 +60,8 @@ drops-indirects:
   # Distance maximale, en blocs, entre le bloc (ou l'entité) et un objet qui en tombe.
   rayon: 3.0
 
-# Son joué au joueur quand un drop arrive dans son inventaire (nom vide = aucun son).
+# Son de ramassage joué au joueur quand un drop arrive dans son inventaire (nom vide ou none = aucun son). Il suit
+# chaque casse de bloc : à garder discret.
 son-ramassage:
   nom: ENTITY_ITEM_PICKUP
   volume: 0.2
