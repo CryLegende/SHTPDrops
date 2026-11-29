@@ -69,6 +69,13 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
     // Retire %shtpdrops_status% à l'arrêt ; nul sans PlaceholderAPI
     private Runnable unregisterPlaceholders;
+    // Remplacés d'un bloc par /shtpdrops reload, lus par les threads des mondes
+    private volatile IndirectSettings indirect;
+    private volatile PickupSound pickupSound;
+
+    /** Son joué au joueur quand un drop arrive dans son inventaire ; sound nul = aucun son. */
+    private record PickupSound(Sound sound, float volume, float pitch) {
+    }
 
     public static SHTPDropsAPI getApi() {
         return instance != null ? instance.api : null;
@@ -89,6 +96,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         this.saveDefaultConfig();
         this.blacklist = loadBlacklist();
         this.worldBlacklist = Set.copyOf(getConfig().getStringList("worldBlacklist"));
+        loadDropSettings();
         networkSignature = networkSignature();
         setupPreferencesFile();
         migrateLegacyMessages();
@@ -99,6 +107,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             loadPlayerPreferences();
         }
         getServer().getPluginManager().registerEvents(this, this);
+        // onEnable tourne sur le fil principal, celui où l'inventaire d'un joueur se touche sans risque
+        getServer().getPluginManager().registerEvents(new IndirectDropsListener(this, Thread.currentThread()), this);
         this.getCommand("tpdrops").setExecutor(this);
         AdminCommand admin = new AdminCommand(this);
         this.getCommand("shtpdrops").setExecutor(admin);
@@ -246,6 +256,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         reloadConfig();
         blacklist = loadBlacklist();
         worldBlacklist = Set.copyOf(getConfig().getStringList("worldBlacklist"));
+        loadDropSettings();
         messages = loadMessages();
         sendMessage(sender, "reload-done", "blocks", String.valueOf(blacklist.size()), "worlds", String.valueOf(worldBlacklist.size()));
         if (!networkSignature().equals(networkSignature)) {
@@ -383,7 +394,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
                 player.getWorld().dropItem(player.getLocation(), dropStack);
                 sendInventoryFullMessage(player);
             } else {
-                player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.2F, 1.5F);
+                playPickupSound(player);
             }
         }
     }
@@ -483,6 +494,71 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             Files.move(tmp.toPath(), preferencesFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             getLogger().warning("Could not replace preferences.json: " + e.getMessage());
+        }
+    }
+
+    /** Sections drops-indirects et son-ramassage de config.yml. */
+    private void loadDropSettings() {
+        indirect = IndirectSettings.load(getConfig().getConfigurationSection("drops-indirects"), getLogger()::warning);
+        String name = getConfig().getString("son-ramassage.nom", "ENTITY_ITEM_PICKUP");
+        Sound sound = name == null || name.isBlank() ? null : soundNamed(name);
+        if (sound == null && name != null && !name.isBlank()) {
+            getLogger().warning("son-ramassage.nom : son inconnu « " + name + " », ENTITY_ITEM_PICKUP à la place.");
+            sound = Sound.ENTITY_ITEM_PICKUP;
+        }
+        pickupSound = new PickupSound(sound,
+            (float) getConfig().getDouble("son-ramassage.volume", 0.2),
+            (float) getConfig().getDouble("son-ramassage.hauteur", 1.5));
+    }
+
+    /** Ancien nom (ENTITY_ITEM_PICKUP) ou clé (minecraft:entity.item.pickup), null si inconnu. */
+    private static Sound soundNamed(String raw) {
+        String name = raw.trim();
+        if (name.indexOf(':') >= 0 || name.indexOf('.') >= 0) {
+            NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
+            return key == null ? null : Registry.SOUND_EVENT.get(key);
+        }
+        try {
+            return (Sound) Sound.class.getField(name.toUpperCase(Locale.ROOT)).get(null);
+        } catch (ReflectiveOperationException | ClassCastException e) {
+            return null;
+        }
+    }
+
+    IndirectSettings indirect() {
+        return indirect;
+    }
+
+    boolean isBlacklisted(Material material) {
+        return blacklist.contains(material);
+    }
+
+    void playPickupSound(Player player) {
+        PickupSound s = pickupSound;
+        if (s.sound() != null) {
+            player.playSound(player.getLocation(), s.sound(), s.volume(), s.pitch());
+        }
+    }
+
+    /**
+     * Range la pile dans l'inventaire du joueur (fil principal seulement). Rend ce qui n'y entre pas, ou null si tout
+     * y est entré.
+     */
+    @Nullable ItemStack give(Player player, ItemStack stack) {
+        int amount = stack.getAmount();
+        Map<Integer, ItemStack> left = player.getInventory().addItem(stack);
+        ItemStack rest = left.isEmpty() ? null : left.values().iterator().next();
+        if (rest == null || rest.getAmount() < amount) playPickupSound(player);
+        if (rest != null) sendInventoryFullMessage(player);
+        return rest;
+    }
+
+    /** Comme {@link #give}, depuis une tâche du fil principal ; ce qui n'entre pas (ou joueur parti) tombe à {@code spot}. */
+    void giveLater(UUID playerId, ItemStack stack, Location spot) {
+        Player player = Bukkit.getPlayer(playerId);
+        ItemStack rest = player == null || !player.isOnline() ? stack : give(player, stack);
+        if (rest != null && spot.getWorld() != null) {
+            spot.getWorld().dropItem(spot, rest);
         }
     }
 

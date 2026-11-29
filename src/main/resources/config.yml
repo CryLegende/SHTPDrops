@@ -2,7 +2,10 @@
 # SHTPDrops
 #
 # Plugin : les drops des blocs cassés et des mobs tués vont directement dans l'inventaire du joueur (le reste
-# tombe à ses pieds quand l'inventaire est plein). Chaque joueur peut le désactiver pour lui. Avec SHNetwork,
+# tombe à ses pieds quand l'inventaire est plein). Comptent aussi comme drops du bloc : les objets qu'un autre
+# plugin fait tomber pendant la casse (ancre de téléportation, décoration, butin d'une culture...) et les blocs
+# qui tombent juste après faute de support (canne à sucre, cactus, bambou...), voir 'drops-indirects'. Le contenu
+# d'un conteneur cassé tombe au sol, comme en vanilla. Chaque joueur peut le désactiver pour lui. Avec SHNetwork,
 # ce choix suit le joueur d'un serveur à l'autre (voir la section 'reseau' en bas du fichier).
 #
 # Commandes :
@@ -33,11 +36,35 @@
 blacklist:
   - BEDROCK
   - DRAGON_EGG
-  - HOPPER
 # Mondes où le ramassage automatique est coupé.
 worldBlacklist:
   - "world_nether"
   - "world_the_end"
+
+# Drops qui ne viennent pas du bloc lui-même, ramassés eux aussi.
+drops-indirects:
+  # Objets qu'un autre plugin fait apparaître pendant qu'il traite la casse d'un bloc par le joueur (ancre de
+  # téléportation, butin d'une culture, objet posé sur un panneau...) ou le coup porté à une entité de
+  # 'entites-bloc' (décorations).
+  objets-des-plugins: true
+  # Entités dont un coup compte comme la casse d'un bloc : celles dont les décorations sont faites (boîtes de
+  # clic, shulkers invisibles qui donnent la collision).
+  entites-bloc:
+    - INTERACTION
+    - SHULKER
+  # Blocs qui tombent juste après faute de support, au-dessus ou en dessous du bloc cassé (canne à sucre,
+  # cactus, bambou, varech, lianes...).
+  blocs-sans-support: true
+  # Nombre maximal de blocs suivis l'un après l'autre à partir du bloc cassé.
+  blocs-sans-support-max: 64
+  # Distance maximale, en blocs, entre le bloc (ou l'entité) et un objet qui en tombe.
+  rayon: 3.0
+
+# Son joué au joueur quand un drop arrive dans son inventaire (nom vide = aucun son).
+son-ramassage:
+  nom: ENTITY_ITEM_PICKUP
+  volume: 0.2
+  hauteur: 1.5
 
 # Mode réseau. Actif seulement si SHNetwork est installé et 'actif' vaut true : les joueurs qui ont désactivé
 # la téléportation des drops sont alors dans la base partagée (table shtpdrops_disabled : une ligne par joueur) et

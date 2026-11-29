@@ -16,6 +16,13 @@
 
 Envoie les drops de minage et les loots de mobs directement dans l'inventaire (/tpdrops).
 
+Comptent aussi comme drops du bloc cassé :
+
+- les objets qu'un autre plugin fait tomber pendant la casse (ancre de téléportation, butin d'une culture, objet posé sur un panneau...) ou pendant le coup porté à une entité qui sert de bloc (décorations faites de boîtes de clic et de shulkers invisibles) ;
+- les blocs qui tombent juste après faute de support, au-dessus ou en dessous du bloc cassé (canne à sucre, cactus, bambou, varech, lianes...).
+
+Le contenu d'un conteneur cassé tombe au sol, comme en vanilla. Réglages dans la section `drops-indirects` de `config.yml`.
+
 Utilisé sur : **Opale**.
 
 ## Dépendances
