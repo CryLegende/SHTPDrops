@@ -2,8 +2,8 @@
 # Variables du mode réseau : %ajoutes% et %deja% (import), %erreur%.
 
 # /tpdrops : ramassage automatique activé ou désactivé par le joueur.
-enabledMessage: "&7&l« &a&lSH &8&l» &7Ramassage auto des drops/loots &aactivée"
-disabledMessage: "&7&l« &e&lSH &8&l» &7Ramassage auto des drops/loots &edésactivée"
+enabledMessage: "&7&l« &a&lSH &8&l» &7Ramassage automatique des drops &aactivé&7."
+disabledMessage: "&7&l« &e&lSH &8&l» &7Ramassage automatique des drops &edésactivé&7."
 # Joueur qui n'a pas shtpdrops.use
 noPermissionMessage: "&7&l« &e&lSH &8&l» &fCette commande est obtenue après avoir fini la quête &5L'éveil du Néant&f. Mais cela en vaut-il vraiment le coup ?.."
 # Drop tombé au sol parce que l'inventaire est plein (au plus un message toutes les 15 secondes)

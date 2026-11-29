@@ -67,6 +67,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private final Gson gson = new Gson();
     // Écrit depuis les threads des mondes (mort d'un mob) et du thread principal (déconnexion) : map concurrente
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
+    // Retire %shtpdrops_status% à l'arrêt ; nul sans PlaceholderAPI
+    private Runnable unregisterPlaceholders;
 
     public static SHTPDropsAPI getApi() {
         return instance != null ? instance.api : null;
@@ -74,6 +76,13 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     @Override
     public void onEnable() {
+        // Un chargement à chaud (plugman load) n'enregistre pas les permissions de plugin.yml : on les déclare ici
+        org.bukkit.plugin.PluginManager pluginManager = getServer().getPluginManager();
+        for (org.bukkit.permissions.Permission permission : getPluginMeta().getPermissions()) {
+            if (pluginManager.getPermission(permission.getName()) == null) {
+                pluginManager.addPermission(permission);
+            }
+        }
         instance = this;
         this.api = new SHTPDropsAPI(this);
 
@@ -94,10 +103,17 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         AdminCommand admin = new AdminCommand(this);
         this.getCommand("shtpdrops").setExecutor(admin);
         this.getCommand("shtpdrops").setTabCompleter(admin);
+        if (pluginManager.isPluginEnabled("PlaceholderAPI")) {
+            unregisterPlaceholders = TpDropsExpansion.register(this);
+        }
     }
 
     @Override
     public void onDisable() {
+        if (unregisterPlaceholders != null) {
+            unregisterPlaceholders.run();
+            unregisterPlaceholders = null;
+        }
         if (network != null) {
             network.stop();
         } else {
@@ -280,6 +296,15 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     private boolean hasPermission(Player player) {
         return player.hasPermission("shtpdrops.use");
+    }
+
+    /**
+     * Valeur de %shtpdrops_status% : locked sans la permission shtpdrops.use, sinon enabled ou disabled selon le
+     * choix du joueur (/tpdrops), quels que soient son monde et son mode de jeu.
+     */
+    String status(Player player) {
+        if (!hasPermission(player)) return "locked";
+        return playerPreferences.getOrDefault(player.getUniqueId(), true) ? "enabled" : "disabled";
     }
 
     @EventHandler

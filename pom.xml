@@ -6,7 +6,7 @@
 
   <groupId>org.Cry_Legende</groupId>
   <artifactId>SHTPDrops</artifactId>
-  <version>1.1</version>
+  <version>1.2</version>
   <packaging>jar</packaging>
 
   <name>SHTPDrops</name>
@@ -71,6 +71,10 @@
           <id>sonatype</id>
           <url>https://oss.sonatype.org/content/groups/public/</url>
       </repository>
+      <repository>
+          <id>placeholderapi</id>
+          <url>https://repo.extendedclip.com/content/repositories/placeholderapi/</url>
+      </repository>
   </repositories>
 
   <dependencies>
@@ -78,6 +82,13 @@
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
             <version>26.3.build.209-stable</version>
+          <scope>provided</scope>
+      </dependency>
+      <!-- Facultatif a l'execution (softdepend) : placeholder %shtpdrops_status% -->
+      <dependency>
+          <groupId>me.clip</groupId>
+          <artifactId>placeholderapi</artifactId>
+          <version>2.11.6</version>
           <scope>provided</scope>
       </dependency>
       <!-- Facultatif a l'execution (softdepend) : sans lui, les preferences restent locales a chaque serveur -->

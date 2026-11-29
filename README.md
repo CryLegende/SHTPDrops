@@ -20,7 +20,7 @@ Utilisé sur : **Opale**.
 
 ## Dépendances
 
-- Optionnelle : `SHNetwork` (mode réseau)
+- Optionnelles : `SHNetwork` (mode réseau), `PlaceholderAPI` (placeholder du menu `/settings`)
 
 ## Mode réseau
 
@@ -51,6 +51,14 @@ L'API (`SHTPDrops.getApi()`, y compris l'ancien paquet `com.shtpdrops`) lit la m
 | `shtpdrops.admin.import` | `/shtpdrops import`. | `op` |
 | `shtpdrops.admin.reload` | `/shtpdrops reload`. | `op` |
 | `shtpdrops.admin.info` | `/shtpdrops info`. | `op` |
+
+## Placeholder
+
+| Placeholder | Valeur |
+|---|---|
+| `%shtpdrops_status%` | `locked` sans `shtpdrops.use` (quête pas encore finie), sinon `enabled` ou `disabled` selon le choix du joueur (`/tpdrops`) |
+
+Le menu `/settings` s'en sert : option à débloquer (avec la quête qui la donne) ou à activer et désactiver.
 
 ## Configuration
 

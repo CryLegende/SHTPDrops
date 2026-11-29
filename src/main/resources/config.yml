@@ -20,6 +20,9 @@
 #   shtpdrops.admin.reload     /shtpdrops reload.
 #   shtpdrops.admin.info       /shtpdrops info.
 #
+# Placeholder : %shtpdrops_status% = locked sans shtpdrops.use (quête pas encore finie), sinon enabled ou disabled
+#   selon le choix du joueur (/tpdrops). Sert au menu /settings.
+#
 # API pour les autres plugins : SHTPDrops.getApi() (isTpDropsActive, hasPlayerToggledTpDropsOn, setTpDropsForPlayer...).
 #
 # Tous les textes sont dans 'messages.yml'.
