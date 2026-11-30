@@ -2,8 +2,9 @@ name: SHTPDrops
 version: '${project.version}'
 main: org.Cry_Legende.sHTPDrops.SHTPDrops
 api-version: '1.20'
+description: Envoie les drops de minage et les loots de mobs directement dans l'inventaire (/tpdrops).
 author: Cry_Legende
-# SHNetwork est facultatif : sans lui, les préférences restent locales (preferences.json) comme avant.
+# SHNetwork est facultatif : sans lui, les préférences restent locales (preferences.json).
 # PlaceholderAPI : placeholder %shtpdrops_status% (menu /settings).
 softdepend: [SHNetwork, PlaceholderAPI]
 # Chargées par Paper dans le classloader du plugin : le serveur n'embarque que les pilotes MySQL et SQLite.

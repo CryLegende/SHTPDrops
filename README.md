@@ -38,7 +38,7 @@ Avec **SHNetwork** installé (et `reseau.actif: true`, valeur par défaut), plus
 - à son arrivée sur l'autre serveur, sa préférence est relue en base une fois le départ confirmé ; d'ici là la téléportation est activée (valeur par défaut, jamais écrite en base) ;
 - `preferences.json` n'est plus lu ni écrit : `/shtpdrops import` (permission `shtpdrops.admin.import`, console comprise) le reprend une fois dans la base, sans écraser ce qui y est déjà.
 
-L'API (`SHTPDrops.getApi()`, y compris l'ancien paquet `com.shtpdrops`) lit la mémoire du serveur : elle répond pour les joueurs qui y sont connectés. Sans SHNetwork, ou sans les clés `reseau` dans la configuration, le plugin se comporte comme avant : préférences locales dans `preferences.json`. Si la base est injoignable, le joueur garde la téléportation activée. La table se crée toute seule au démarrage, ou à la main avec `sql/schema.sql`.
+L'API (`SHTPDrops.getApi()`, y compris l'ancien paquet `com.shtpdrops`) lit la mémoire du serveur : elle répond pour les joueurs qui y sont connectés. Sans SHNetwork, ou sans les clés `reseau` dans la configuration, les préférences sont locales, dans `preferences.json`. Si la base est injoignable, le joueur garde la téléportation activée. La table se crée toute seule au démarrage, ou à la main avec `sql/schema.sql`.
 
 ## Commandes
 
