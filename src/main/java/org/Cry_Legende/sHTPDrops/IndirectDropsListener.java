@@ -223,7 +223,8 @@ final class IndirectDropsListener implements Listener {
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onItemSpawn(ItemSpawnEvent event) {
         Windows w = openThisTick();
-        if (w == null) return;
+        // Reste d'un drop que ce plugin pose lui-même aux pieds du joueur : déjà traité
+        if (w == null || plugin.isDroppingRest()) return;
         Item item = event.getEntity();
         Location at = item.getLocation();
         IndirectSettings settings = plugin.indirect();
@@ -260,12 +261,9 @@ final class IndirectDropsListener implements Listener {
         if (player == null || plugin.shouldCancelEvent(player, target.material())) return;
 
         if (Thread.currentThread() == mainThread) {
-            ItemStack rest = plugin.give(player, stack.clone());
-            if (rest == null) {
-                event.setCancelled(true);
-            } else {
-                item.setItemStack(rest);
-            }
+            // Ce qui n'entre pas tombe aux pieds du joueur, comme le reste des drops du bloc
+            event.setCancelled(true);
+            plugin.giveOrDrop(player, stack.clone());
         } else {
             // Fil d'un monde : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
             event.setCancelled(true);

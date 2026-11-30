@@ -6,7 +6,8 @@ enabledMessage: "&7&l« &a&lSH &8&l» &7Ramassage automatique des drops &aactiv�
 disabledMessage: "&7&l« &e&lSH &8&l» &7Ramassage automatique des drops &edésactivé&7."
 # Joueur qui n'a pas shtpdrops.use
 noPermissionMessage: "&7&l« &e&lSH &8&l» &fCette commande est obtenue après avoir fini la quête &5L'éveil du Néant&f. Mais cela en vaut-il vraiment le coup ?.."
-# Drop tombé au sol parce que l'inventaire est plein (au plus un message toutes les 15 secondes)
+# Drop resté au sol parce que l'inventaire est plein (au plus un message toutes les 15 secondes). Rien n'est dit
+# quand le reste posé aux pieds du joueur est rangé ailleurs dès son apparition (pages d'inventaire).
 inventoryFullMessage: "&7&l« &c&lSH &8&l» &7Votre inventaire est plein, l'item a été drop au sol"
 
 # Mode réseau

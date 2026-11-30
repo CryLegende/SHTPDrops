@@ -2,7 +2,9 @@
 # SHTPDrops
 #
 # Plugin : les drops des blocs cassés et des mobs tués vont directement dans l'inventaire du joueur (le reste
-# tombe à ses pieds quand l'inventaire est plein). Comptent aussi comme drops du bloc : les objets qu'un autre
+# tombe à ses pieds quand l'inventaire est plein, où un autre plugin peut encore le ranger, comme les pages
+# d'inventaire ; le message « inventaire plein » ne part que si quelque chose reste au sol). Comptent aussi comme
+# drops du bloc, avec le même reste à ses pieds : les objets qu'un autre
 # plugin fait tomber pendant la casse (ancre de téléportation, décoration, butin d'une culture...) et les blocs
 # qui tombent juste après faute de support (canne à sucre, cactus, bambou...), voir 'drops-indirects'. Le contenu
 # d'un conteneur cassé tombe au sol, comme en vanilla. Chaque joueur peut le désactiver pour lui. Avec SHNetwork,

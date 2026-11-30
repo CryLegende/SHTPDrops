@@ -23,6 +23,8 @@ Comptent aussi comme drops du bloc cassé :
 
 Le contenu d'un conteneur cassé tombe au sol, comme en vanilla. Réglages dans la section `drops-indirects` de `config.yml`.
 
+Inventaire plein : ce qui n'entre pas tombe aux pieds du joueur, pour les drops du bloc comme pour les drops indirects, là où un plugin de pages d'inventaire peut encore le ranger dès son apparition. Le message « inventaire plein » ne part que si quelque chose reste vraiment au sol.
+
 Utilisé sur : **Opale**.
 
 ## Dépendances

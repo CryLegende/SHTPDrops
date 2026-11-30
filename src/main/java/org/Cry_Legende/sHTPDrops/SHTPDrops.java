@@ -67,6 +67,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private final Gson gson = new Gson();
     // Écrit depuis les threads des mondes (mort d'un mob) et du thread principal (déconnexion) : map concurrente
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
+    /** Vrai sur le fil qui pose le reste d'un drop aux pieds du joueur : cet objet n'est pas un drop indirect. */
+    private final ThreadLocal<Boolean> droppingRest = ThreadLocal.withInitial(() -> Boolean.FALSE);
     // Retire %shtpdrops_status% à l'arrêt ; nul sans PlaceholderAPI
     private Runnable unregisterPlaceholders;
     // Remplacés d'un bloc par /shtpdrops reload, lus par les threads des mondes
@@ -336,8 +338,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             event.getDrops().clear();
             for (ItemStack drop : drops) {
                 if (!tryToAddToInventory(killer.getInventory(), drop)) {
-                    killer.getWorld().dropItem(killer.getLocation(), drop);
-                    sendInventoryFullMessage(killer);
+                    // addItem a ramené la pile à ce qui n'est pas entré
+                    dropAtFeet(killer, drop);
                 }
             }
         }
@@ -391,8 +393,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         for (Item drop : event.getItems()) {
             ItemStack dropStack = drop.getItemStack();
             if (!tryToAddToInventory(player.getInventory(), dropStack)) {
-                player.getWorld().dropItem(player.getLocation(), dropStack);
-                sendInventoryFullMessage(player);
+                // addItem a ramené la pile à ce qui n'est pas entré
+                dropAtFeet(player, dropStack);
             } else {
                 playPickupSound(player);
             }
@@ -550,17 +552,48 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         Map<Integer, ItemStack> left = player.getInventory().addItem(stack);
         ItemStack rest = left.isEmpty() ? null : left.values().iterator().next();
         if (rest == null || rest.getAmount() < amount) playPickupSound(player);
-        if (rest != null) sendInventoryFullMessage(player);
         return rest;
     }
 
-    /** Comme {@link #give}, depuis une tâche du fil principal ; ce qui n'entre pas (ou joueur parti) tombe à {@code spot}. */
+    /** Comme {@link #give} ; ce qui n'entre pas tombe aux pieds du joueur, comme le reste des drops du bloc. */
+    void giveOrDrop(Player player, ItemStack stack) {
+        ItemStack rest = give(player, stack);
+        if (rest != null) dropAtFeet(player, rest);
+    }
+
+    /**
+     * Comme {@link #giveOrDrop}, depuis une tâche du fil principal. Joueur parti ou passé dans un autre monde : tout
+     * tombe à {@code spot}, là où le drop est apparu.
+     */
     void giveLater(UUID playerId, ItemStack stack, Location spot) {
         Player player = Bukkit.getPlayer(playerId);
-        ItemStack rest = player == null || !player.isOnline() ? stack : give(player, stack);
-        if (rest != null && spot.getWorld() != null) {
-            spot.getWorld().dropItem(spot, rest);
+        if (player != null && player.isOnline() && player.getWorld().equals(spot.getWorld())) {
+            giveOrDrop(player, stack);
+        } else if (spot.getWorld() != null) {
+            spot.getWorld().dropItem(spot, stack);
         }
+    }
+
+    /**
+     * Pose aux pieds du joueur ce que son inventaire n'a pas pu prendre. Là, un autre plugin peut encore le ranger
+     * dès son apparition (pages d'inventaire...) : le joueur n'est prévenu que si quelque chose reste vraiment au sol.
+     */
+    void dropAtFeet(Player player, ItemStack rest) {
+        if (rest == null || rest.isEmpty()) return;
+        Item dropped;
+        droppingRest.set(Boolean.TRUE);
+        try {
+            dropped = player.getWorld().dropItem(player.getLocation(), rest);
+        } finally {
+            droppingRest.set(Boolean.FALSE);
+        }
+        // Apparition annulée (objet rangé ailleurs en entier) : l'entité n'est jamais entrée dans le monde
+        if (dropped.isValid()) sendInventoryFullMessage(player);
+    }
+
+    /** Vrai pendant {@link #dropAtFeet} sur ce fil. */
+    boolean isDroppingRest() {
+        return droppingRest.get();
     }
 
     private Set<Material> loadBlacklist() {
