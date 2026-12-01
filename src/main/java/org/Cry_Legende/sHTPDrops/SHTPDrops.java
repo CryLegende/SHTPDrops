@@ -62,6 +62,10 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     // Non nul seulement avec SHNetwork : les préférences vivent alors dans la base partagée
     private NetworkPreferences network;
     private volatile YamlConfiguration messages;
+    // config.yml lu par FichierConfig : complété des options nouvelles du jar, valeurs du jar par défaut
+    private volatile YamlConfiguration config = new YamlConfiguration();
+    // Délai minimal entre deux messages « inventaire plein » à un même joueur, en millisecondes
+    private volatile long inventoryFullDelayMillis = 15000L;
     // Section reseau de config.yml au démarrage : elle ne se relit pas à chaud
     private String networkSignature;
     private final Gson gson = new Gson();
@@ -95,14 +99,24 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         instance = this;
         this.api = new SHTPDropsAPI(this);
 
-        this.saveDefaultConfig();
+        try {
+            config = readConfig();
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().log(Level.SEVERE, "config.yml illisible, valeurs du jar utilisées : " + readError(e));
+            config = jarDefaults("config.yml");
+        }
         this.blacklist = loadBlacklist();
-        this.worldBlacklist = Set.copyOf(getConfig().getStringList("worldBlacklist"));
+        this.worldBlacklist = Set.copyOf(config.getStringList("worldBlacklist"));
         loadDropSettings();
         networkSignature = networkSignature();
         setupPreferencesFile();
         migrateLegacyMessages();
-        messages = loadMessages();
+        try {
+            messages = readMessages();
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().log(Level.SEVERE, "messages.yml illisible, textes du jar utilisés : " + readError(e));
+            messages = jarDefaults("messages.yml");
+        }
         enableNetwork();
         // Avec le mode réseau, la base fait foi : le fichier local n'est lu que par /tpdrops import
         if (network == null) {
@@ -140,18 +154,18 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      * ne sont chargées qu'ici : sans lui, le plugin se comporte exactement comme avant.
      */
     private void enableNetwork() {
-        if (!getConfig().getBoolean("reseau.actif", true)) return;
+        if (!config.getBoolean("reseau.actif", true)) return;
         if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork")) return;
         PreferencesDatabase db = null;
         try {
             NetworkLink link = ShNetworkLink.open();
             db = new PreferencesDatabase(
-                getConfig().getString("reseau.base-de-donnees.url"),
-                getConfig().getString("reseau.base-de-donnees.utilisateur"),
-                getConfig().getString("reseau.base-de-donnees.mot-de-passe"),
-                Math.max(250, getConfig().getInt("reseau.base-de-donnees.delai-ms", 3000)));
+                config.getString("reseau.base-de-donnees.url"),
+                config.getString("reseau.base-de-donnees.utilisateur"),
+                config.getString("reseau.base-de-donnees.mot-de-passe"),
+                Math.max(250, config.getInt("reseau.base-de-donnees.delai-ms", 3000)));
             db.createTable();
-            Duration wait = Duration.ofSeconds(Math.max(1, getConfig().getInt("reseau.attente-max-secondes", 10)));
+            Duration wait = Duration.ofSeconds(Math.max(1, config.getInt("reseau.attente-max-secondes", 10)));
             NetworkPreferences net = new NetworkPreferences(this, playerPreferences, db, link, wait);
             net.start();
             network = net;
@@ -179,7 +193,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             List<String> lines = new ArrayList<>(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
             boolean changed = false;
             for (String key : LEGACY_MESSAGES) {
-                String text = getConfig().getString(key);
+                String text = config.getString(key);
                 if (text == null) continue;
                 String line = key + ": \"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
                 int index = -1;
@@ -200,17 +214,35 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         }
     }
 
-    /** messages.yml, avec les valeurs du jar pour toute clé absente du fichier du serveur. */
-    private YamlConfiguration loadMessages() {
-        File file = new File(getDataFolder(), "messages.yml");
-        if (!file.exists()) saveResource("messages.yml", false);
-        YamlConfiguration loaded = YamlConfiguration.loadConfiguration(file);
-        try (InputStreamReader defaults = new InputStreamReader(Objects.requireNonNull(getResource("messages.yml")), StandardCharsets.UTF_8)) {
-            loaded.setDefaults(YamlConfiguration.loadConfiguration(defaults));
+    /**
+     * config.yml, complété des options nouvelles du jar, avec les valeurs du jar pour toute clé absente. Les listes de
+     * matériaux, de mondes et d'entités sont celles du serveur : celles du jar n'y sont jamais ajoutées.
+     */
+    private YamlConfiguration readConfig() throws IOException, InvalidConfigurationException {
+        return FichierConfig.charger(this, "config.yml", "blacklist", "worldBlacklist", "drops-indirects.entites-bloc");
+    }
+
+    /** messages.yml, complété des textes nouveaux du jar, avec les valeurs du jar pour toute clé absente. */
+    private YamlConfiguration readMessages() throws IOException, InvalidConfigurationException {
+        return FichierConfig.charger(this, "messages.yml");
+    }
+
+    /** Fichier vide qui prend toutes ses valeurs dans celui du jar (fichier du serveur illisible). */
+    private YamlConfiguration jarDefaults(String name) {
+        YamlConfiguration empty = new YamlConfiguration();
+        try (InputStreamReader defaults = new InputStreamReader(Objects.requireNonNull(getResource(name)), StandardCharsets.UTF_8)) {
+            empty.setDefaults(YamlConfiguration.loadConfiguration(defaults));
         } catch (Exception e) {
-            getLogger().log(Level.WARNING, "messages.yml de référence illisible : " + e.getMessage());
+            getLogger().log(Level.WARNING, name + " de référence illisible : " + e.getMessage());
         }
-        return loaded;
+        return empty;
+    }
+
+    /** Cause d'une erreur de lecture sur une ligne, sans le nom du fichier ajouté par FichierConfig. */
+    private static String readError(Exception e) {
+        Throwable cause = e instanceof InvalidConfigurationException && e.getCause() instanceof InvalidConfigurationException
+            ? e.getCause() : e;
+        return String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
     }
 
     /** Texte de messages.yml, couleurs appliquées. */
@@ -234,8 +266,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     }
 
     private String networkSignature() {
-        return String.valueOf(getConfig().getConfigurationSection("reseau") == null
-            ? "" : getConfig().getConfigurationSection("reseau").getValues(true));
+        return String.valueOf(config.getConfigurationSection("reseau") == null
+            ? "" : config.getConfigurationSection("reseau").getValues(true));
     }
 
     /**
@@ -243,23 +275,24 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      * base ne sont pas touchés ; la section reseau ne se relit qu'au démarrage.
      */
     void reload(CommandSender sender) {
-        for (String name : List.of("config.yml", "messages.yml")) {
-            File file = new File(getDataFolder(), name);
-            if (!file.isFile()) continue;
-            try {
-                new YamlConfiguration().load(file);
-            } catch (IOException | InvalidConfigurationException e) {
-                String error = String.valueOf(e.getMessage()).replaceAll("\\s+", " ").trim();
-                getLogger().warning(name + " illisible, configuration inchangée : " + error);
-                sendMessage(sender, "reload-error", "file", name, "error", error);
-                return;
-            }
+        YamlConfiguration newConfig;
+        YamlConfiguration newMessages;
+        String name = "config.yml";
+        try {
+            newConfig = readConfig();
+            name = "messages.yml";
+            newMessages = readMessages();
+        } catch (IOException | InvalidConfigurationException e) {
+            String error = readError(e);
+            getLogger().warning(name + " illisible, configuration inchangée : " + error);
+            sendMessage(sender, "reload-error", "file", name, "error", error);
+            return;
         }
-        reloadConfig();
+        config = newConfig;
         blacklist = loadBlacklist();
-        worldBlacklist = Set.copyOf(getConfig().getStringList("worldBlacklist"));
+        worldBlacklist = Set.copyOf(config.getStringList("worldBlacklist"));
         loadDropSettings();
-        messages = loadMessages();
+        messages = newMessages;
         sendMessage(sender, "reload-done", "blocks", String.valueOf(blacklist.size()), "worlds", String.valueOf(worldBlacklist.size()));
         if (!networkSignature().equals(networkSignature)) {
             sendMessage(sender, "reload-restart");
@@ -501,8 +534,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     /** Sections drops-indirects et son-ramassage de config.yml. */
     private void loadDropSettings() {
-        indirect = IndirectSettings.load(getConfig().getConfigurationSection("drops-indirects"), getLogger()::warning);
-        String name = getConfig().getString("son-ramassage.nom", "ENTITY_ITEM_PICKUP");
+        indirect = IndirectSettings.load(config.getConfigurationSection("drops-indirects"), getLogger()::warning);
+        inventoryFullDelayMillis = Math.max(0L, config.getLong("delai-inventaire-plein", 15)) * 1000L;
+        String name = config.getString("son-ramassage.nom", "ENTITY_ITEM_PICKUP");
         boolean silent = name == null || name.isBlank() || name.trim().equalsIgnoreCase("none");
         Sound sound = silent ? null : soundNamed(name);
         if (sound == null && !silent) {
@@ -510,22 +544,13 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             sound = Sound.ENTITY_ITEM_PICKUP;
         }
         pickupSound = new PickupSound(sound,
-            (float) getConfig().getDouble("son-ramassage.volume", 0.2),
-            (float) getConfig().getDouble("son-ramassage.hauteur", 1.5));
+            (float) config.getDouble("son-ramassage.volume", 0.2),
+            (float) config.getDouble("son-ramassage.hauteur", 1.5));
     }
 
     /** Ancien nom (ENTITY_ITEM_PICKUP) ou clé (minecraft:entity.item.pickup), null si inconnu. */
     private static Sound soundNamed(String raw) {
-        String name = raw.trim();
-        if (name.indexOf(':') >= 0 || name.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(name.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(name.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
-        }
+        return NomsJeu.son(raw, null, null);
     }
 
     IndirectSettings indirect() {
@@ -596,9 +621,10 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         return droppingRest.get();
     }
 
+    /** Matériaux de « blacklist » ; un nom inconnu (faute, objet renommé par le jeu) est signalé et ignoré. */
     private Set<Material> loadBlacklist() {
-        return getConfig().getStringList("blacklist").stream()
-            .map(Material::matchMaterial)
+        return config.getStringList("blacklist").stream()
+            .map(name -> NomsJeu.materiau(name, getLogger(), "config.yml, blacklist"))
             .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
     }
@@ -626,7 +652,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private void sendInventoryFullMessage(Player player) {
         long now = System.currentTimeMillis();
         long lastSent = lastInventoryFullMessage.getOrDefault(player.getUniqueId(), 0L);
-        if (now - lastSent >= 15000) {
+        if (now - lastSent >= inventoryFullDelayMillis) {
             lastInventoryFullMessage.put(player.getUniqueId(), now);
             player.sendMessage(getMessage("inventoryFullMessage"));
         }

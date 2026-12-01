@@ -62,6 +62,9 @@ drops-indirects:
   # Distance maximale, en blocs, entre le bloc (ou l'entité) et un objet qui en tombe.
   rayon: 3.0
 
+# Délai minimal, en secondes, entre deux messages « inventaire plein » envoyés à un même joueur.
+delai-inventaire-plein: 15
+
 # Son de ramassage joué au joueur quand un drop arrive dans son inventaire (nom vide ou none = aucun son). Il suit
 # chaque casse de bloc : à garder discret.
 son-ramassage:

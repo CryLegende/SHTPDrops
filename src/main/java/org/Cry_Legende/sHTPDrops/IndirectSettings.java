@@ -5,7 +5,6 @@ import org.bukkit.entity.EntityType;
 
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -19,9 +18,11 @@ record IndirectSettings(boolean pluginDrops, Set<EntityType> blockEntities, bool
         }
         Set<EntityType> entities = EnumSet.noneOf(EntityType.class);
         for (String name : section.getStringList("entites-bloc")) {
-            try {
-                entities.add(EntityType.valueOf(name.trim().toUpperCase(Locale.ROOT)));
-            } catch (IllegalArgumentException e) {
+            // Identifiant du jeu (minecraft:interaction) ou ancien nom (INTERACTION) ; inconnu = signalé et ignoré
+            EntityType type = NomsJeu.entite(name, null, null);
+            if (type != null) {
+                entities.add(type);
+            } else {
                 warn.accept("drops-indirects.entites-bloc : entité inconnue « " + name + " », ignorée.");
             }
         }
