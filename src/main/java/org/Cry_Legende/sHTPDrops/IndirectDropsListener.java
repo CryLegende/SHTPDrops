@@ -266,11 +266,12 @@ final class IndirectDropsListener implements Listener {
             plugin.giveOrDrop(player, stack.clone());
         } else {
             // Fil d'un monde : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
-            event.setCancelled(true);
             UUID playerId = target.player();
             ItemStack copy = stack.clone();
             Location spot = at.clone();
-            Bukkit.getScheduler().runTask(plugin, () -> plugin.giveLater(playerId, copy, spot));
+            if (plugin.later(() -> plugin.giveLater(playerId, copy, spot))) {
+                event.setCancelled(true);
+            }
         }
     }
 }

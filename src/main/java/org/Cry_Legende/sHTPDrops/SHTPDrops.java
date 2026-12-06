@@ -71,6 +71,10 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private final ThreadLocal<Boolean> droppingRest = ThreadLocal.withInitial(() -> Boolean.FALSE);
     // Fil principal du serveur : seul à toucher l'inventaire d'un joueur, les fils des régions lui passent la main
     private volatile Thread mainThread;
+    // Drops pris sur le fil d'une région, remis sur le fil principal (une tâche par tick, vidée aussi à l'arrêt)
+    private final RemisesDifferees remises = new RemisesDifferees(this::isEnabled,
+        tache -> Bukkit.getScheduler().runTask(this, tache),
+        e -> getLogger().log(Level.WARNING, "Remise de drops en échec", e));
     // Retire %shtpdrops_status% à l'arrêt ; nul sans PlaceholderAPI
     private Runnable unregisterPlaceholders;
     // Remplacés d'un bloc par /shtpdrops reload, lus par les threads des mondes
@@ -135,6 +139,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     @Override
     public void onDisable() {
+        // Drops du dernier tick pas encore remis : les joueurs sont encore connectés quand les plugins s'arrêtent
+        remises.vider();
         if (unregisterPlaceholders != null) {
             unregisterPlaceholders.run();
             unregisterPlaceholders = null;
@@ -366,9 +372,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         Player killer = entity.getKiller();
 
         if (killer != null && !(entity instanceof Player) && shouldHandleLoot(killer)) {
-            List<ItemStack> drops = new ArrayList<>(event.getDrops());
-            event.getDrops().clear();
             if (isMainThread()) {
+                List<ItemStack> drops = new ArrayList<>(event.getDrops());
+                event.getDrops().clear();
                 for (ItemStack drop : drops) {
                     ItemStack rest = store(killer.getInventory(), drop);
                     if (rest != null) {
@@ -377,13 +383,22 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
                 }
             } else {
                 // Fil d'une région : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
+                List<ItemStack> copies = new ArrayList<>(event.getDrops().size());
+                for (ItemStack drop : event.getDrops()) {
+                    if (drop != null && !drop.isEmpty()) {
+                        copies.add(drop.clone());
+                    }
+                }
                 UUID killerId = killer.getUniqueId();
                 Location spot = entity.getLocation();
-                runOnMainThread(() -> {
-                    for (ItemStack drop : drops) {
-                        giveLater(killerId, drop, spot, false);
+                // Plugin en cours d'arrêt : le butin reste à l'événement et tombe comme en vanilla
+                if (later(() -> {
+                    for (ItemStack copy : copies) {
+                        giveLater(killerId, copy, spot, false);
                     }
-                });
+                })) {
+                    event.getDrops().clear();
+                }
             }
         }
     }
@@ -433,8 +448,8 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
         if (shouldCancelEvent(player, type)) return;
 
-        event.setCancelled(true);
         if (isMainThread()) {
+            event.setCancelled(true);
             for (Item drop : event.getItems()) {
                 ItemStack rest = store(player.getInventory(), drop.getItemStack());
                 if (rest != null) {
@@ -454,11 +469,14 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             }
             UUID playerId = player.getUniqueId();
             Location spot = event.getBlock().getLocation();
-            runOnMainThread(() -> {
+            // Plugin en cours d'arrêt : l'événement n'est pas annulé, le jeu lâche les drops
+            if (later(() -> {
                 for (ItemStack copy : copies) {
                     giveLater(playerId, copy, spot, true);
                 }
-            });
+            })) {
+                event.setCancelled(true);
+            }
         }
     }
 
@@ -586,11 +604,12 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         return Thread.currentThread() == mainThread;
     }
 
-    /** Passe la main au fil principal pour le tick suivant (inventaire des joueurs, drops posés au sol). */
-    private void runOnMainThread(Runnable task) {
-        if (isEnabled()) {
-            Bukkit.getScheduler().runTask(this, task);
-        }
+    /**
+     * Passe la main au fil principal pour le tick suivant (inventaire des joueurs, drops posés au sol). Faux si le
+     * plugin s'arrête : l'appelant n'annule rien et laisse les drops au jeu.
+     */
+    boolean later(Runnable task) {
+        return remises.deposer(task);
     }
 
     /** Comme {@link #give} ; ce qui n'entre pas tombe aux pieds du joueur, comme le reste des drops du bloc. */
