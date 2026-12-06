@@ -1,8 +1,5 @@
 package org.Cry_Legende.sHTPDrops;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
-import com.google.gson.reflect.TypeToken;
 import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHTPDrops.network.NetworkLink;
 import org.Cry_Legende.sHTPDrops.network.NetworkPreferences;
@@ -34,14 +31,13 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import org.jetbrains.annotations.Nullable;
-import java.io.*;
-import java.lang.reflect.Type;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -59,6 +55,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private volatile Set<String> worldBlacklist;
     private final Map<UUID, Boolean> playerPreferences = new ConcurrentHashMap<>();
     private File preferencesFile;
+    private PreferencesFichier preferencesStore;
     // Non nul seulement avec SHNetwork : les préférences vivent alors dans la base partagée
     private NetworkPreferences network;
     private volatile YamlConfiguration messages;
@@ -68,11 +65,12 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private volatile long inventoryFullDelayMillis = 15000L;
     // Section reseau de config.yml au démarrage : elle ne se relit pas à chaud
     private String networkSignature;
-    private final Gson gson = new Gson();
     // Écrit depuis les threads des mondes (mort d'un mob) et du thread principal (déconnexion) : map concurrente
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
     /** Vrai sur le fil qui pose le reste d'un drop aux pieds du joueur : cet objet n'est pas un drop indirect. */
     private final ThreadLocal<Boolean> droppingRest = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    // Fil principal du serveur : seul à toucher l'inventaire d'un joueur, les fils des régions lui passent la main
+    private volatile Thread mainThread;
     // Retire %shtpdrops_status% à l'arrêt ; nul sans PlaceholderAPI
     private Runnable unregisterPlaceholders;
     // Remplacés d'un bloc par /shtpdrops reload, lus par les threads des mondes
@@ -97,6 +95,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             }
         }
         instance = this;
+        mainThread = Thread.currentThread();
         this.api = new SHTPDropsAPI(this);
 
         try {
@@ -124,7 +123,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         }
         getServer().getPluginManager().registerEvents(this, this);
         // onEnable tourne sur le fil principal, celui où l'inventaire d'un joueur se touche sans risque
-        getServer().getPluginManager().registerEvents(new IndirectDropsListener(this, Thread.currentThread()), this);
+        getServer().getPluginManager().registerEvents(new IndirectDropsListener(this, mainThread), this);
         this.getCommand("tpdrops").setExecutor(this);
         AdminCommand admin = new AdminCommand(this);
         this.getCommand("shtpdrops").setExecutor(admin);
@@ -144,7 +143,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             network.stop();
         } else {
             // Le scheduler refuse les tâches d'un plugin en cours d'arrêt : écriture finale synchrone
-            writePlayerPreferences(new HashMap<>(this.playerPreferences));
+            preferencesStore.ecrire(new HashMap<>(this.playerPreferences), preferencesStore.nouvelleVersion());
         }
         instance = null;
     }
@@ -369,11 +368,22 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         if (killer != null && !(entity instanceof Player) && shouldHandleLoot(killer)) {
             List<ItemStack> drops = new ArrayList<>(event.getDrops());
             event.getDrops().clear();
-            for (ItemStack drop : drops) {
-                if (!tryToAddToInventory(killer.getInventory(), drop)) {
-                    // addItem a ramené la pile à ce qui n'est pas entré
-                    dropAtFeet(killer, drop);
+            if (isMainThread()) {
+                for (ItemStack drop : drops) {
+                    ItemStack rest = store(killer.getInventory(), drop);
+                    if (rest != null) {
+                        dropAtFeet(killer, rest);
+                    }
                 }
+            } else {
+                // Fil d'une région : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
+                UUID killerId = killer.getUniqueId();
+                Location spot = entity.getLocation();
+                runOnMainThread(() -> {
+                    for (ItemStack drop : drops) {
+                        giveLater(killerId, drop, spot, false);
+                    }
+                });
             }
         }
     }
@@ -389,9 +399,10 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      * Le contenu d'un conteneur cassé tombe au sol, comme en vanilla ; le bloc lui-même suit la casse normale
      * et son objet arrive dans l'inventaire par {@link #onBlockDropItem}. La casse n'est pas annulée : les
      * autres plugins (niveau d'île, métiers, journaux) la voient. Une boîte de Shulker garde son contenu
-     * dans son objet.
+     * dans son objet. Au dernier moment (MONITOR) : un plugin qui refuserait la casse après nous ne laisse pas le
+     * conteneur vidé au sol.
      */
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
         Block block = event.getBlock();
@@ -423,14 +434,31 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         if (shouldCancelEvent(player, type)) return;
 
         event.setCancelled(true);
-        for (Item drop : event.getItems()) {
-            ItemStack dropStack = drop.getItemStack();
-            if (!tryToAddToInventory(player.getInventory(), dropStack)) {
-                // addItem a ramené la pile à ce qui n'est pas entré
-                dropAtFeet(player, dropStack);
-            } else {
-                playPickupSound(player);
+        if (isMainThread()) {
+            for (Item drop : event.getItems()) {
+                ItemStack rest = store(player.getInventory(), drop.getItemStack());
+                if (rest != null) {
+                    dropAtFeet(player, rest);
+                } else {
+                    playPickupSound(player);
+                }
             }
+        } else {
+            // Fil d'une région : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
+            List<ItemStack> copies = new ArrayList<>(event.getItems().size());
+            for (Item drop : event.getItems()) {
+                ItemStack stack = drop.getItemStack();
+                if (!stack.isEmpty()) {
+                    copies.add(stack.clone());
+                }
+            }
+            UUID playerId = player.getUniqueId();
+            Location spot = event.getBlock().getLocation();
+            runOnMainThread(() -> {
+                for (ItemStack copy : copies) {
+                    giveLater(playerId, copy, spot, true);
+                }
+            });
         }
     }
 
@@ -473,6 +501,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     private void setupPreferencesFile() {
         preferencesFile = new File(getDataFolder(), "preferences.json");
+        preferencesStore = new PreferencesFichier(preferencesFile, getLogger()::severe);
         if (!preferencesFile.exists()) {
             try {
                 getDataFolder().mkdirs();
@@ -486,50 +515,14 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     // Lecture synchrone au démarrage (fichier minuscule) : une lecture asynchrone pouvait croiser une première
     // sauvegarde et écraser les préférences déjà enregistrées
     private void loadPlayerPreferences() {
-        if (preferencesFile.length() == 0) return;
-        try (Reader reader = new FileReader(preferencesFile)) {
-            Type type = new TypeToken<Map<UUID, Boolean>>() {
-            }.getType();
-            Map<UUID, Boolean> loadedPrefs = gson.fromJson(reader, type);
-            if (loadedPrefs != null) {
-                playerPreferences.putAll(loadedPrefs);
-            }
-        } catch (IOException | JsonParseException e) {
-            getLogger().severe("Could not load preferences.json: " + e.getMessage());
-            // La prochaine sauvegarde réécrira le fichier : on garde une copie du fichier illisible
-            try {
-                Files.copy(preferencesFile.toPath(), new File(getDataFolder(), "preferences.json.corrupt").toPath(),
-                    StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) {
-            }
-        }
+        playerPreferences.putAll(preferencesStore.lire());
     }
 
     private void savePlayerPreferencesAsync() {
+        // Instantané et numéro pris ensemble, ici : les écritures asynchrones peuvent arriver dans le désordre
         Map<UUID, Boolean> prefsToSave = new HashMap<>(this.playerPreferences);
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                writePlayerPreferences(prefsToSave);
-            }
-        }.runTaskAsynchronously(this);
-    }
-
-    // synchronized : une sauvegarde async encore en cours ne doit pas croiser l'écriture de onDisable()
-    private synchronized void writePlayerPreferences(Map<UUID, Boolean> prefsToSave) {
-        // Fichier temporaire puis remplacement : un arrêt en plein milieu ne tronque pas preferences.json
-        File tmp = new File(preferencesFile.getParentFile(), preferencesFile.getName() + ".tmp");
-        try (Writer writer = new FileWriter(tmp)) {
-            gson.toJson(prefsToSave, writer);
-        } catch (IOException e) {
-            getLogger().warning("Could not save preferences.json: " + e.getMessage());
-            return;
-        }
-        try {
-            Files.move(tmp.toPath(), preferencesFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            getLogger().warning("Could not replace preferences.json: " + e.getMessage());
-        }
+        long version = preferencesStore.nouvelleVersion();
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> preferencesStore.ecrire(prefsToSave, version));
     }
 
     /** Sections drops-indirects et son-ramassage de config.yml. */
@@ -574,15 +567,39 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      */
     @Nullable ItemStack give(Player player, ItemStack stack) {
         int amount = stack.getAmount();
-        Map<Integer, ItemStack> left = player.getInventory().addItem(stack);
-        ItemStack rest = left.isEmpty() ? null : left.values().iterator().next();
+        ItemStack rest = store(player.getInventory(), stack);
         if (rest == null || rest.getAmount() < amount) playPickupSound(player);
         return rest;
     }
 
+    /**
+     * Range la pile dans l'inventaire (fil principal seulement), sans son. Rend ce qui n'y entre pas, lu dans la
+     * réponse de {@code addItem} et non dans la pile passée, ou null si tout y est entré.
+     */
+    private @Nullable ItemStack store(PlayerInventory inventory, ItemStack stack) {
+        Map<Integer, ItemStack> left = inventory.addItem(stack);
+        return left.isEmpty() ? null : left.values().iterator().next();
+    }
+
+    /** Vrai sur le fil principal du serveur, jamais sur le fil d'un monde ou d'une région. */
+    boolean isMainThread() {
+        return Thread.currentThread() == mainThread;
+    }
+
+    /** Passe la main au fil principal pour le tick suivant (inventaire des joueurs, drops posés au sol). */
+    private void runOnMainThread(Runnable task) {
+        if (isEnabled()) {
+            Bukkit.getScheduler().runTask(this, task);
+        }
+    }
+
     /** Comme {@link #give} ; ce qui n'entre pas tombe aux pieds du joueur, comme le reste des drops du bloc. */
     void giveOrDrop(Player player, ItemStack stack) {
-        ItemStack rest = give(player, stack);
+        giveOrDrop(player, stack, true);
+    }
+
+    private void giveOrDrop(Player player, ItemStack stack, boolean sound) {
+        ItemStack rest = sound ? give(player, stack) : store(player.getInventory(), stack);
         if (rest != null) dropAtFeet(player, rest);
     }
 
@@ -591,9 +608,14 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      * tombe à {@code spot}, là où le drop est apparu.
      */
     void giveLater(UUID playerId, ItemStack stack, Location spot) {
+        giveLater(playerId, stack, spot, true);
+    }
+
+    /** {@code sound} faux pour le butin des mobs, qui n'a jamais joué le son de ramassage. */
+    void giveLater(UUID playerId, ItemStack stack, Location spot, boolean sound) {
         Player player = Bukkit.getPlayer(playerId);
         if (player != null && player.isOnline() && player.getWorld().equals(spot.getWorld())) {
-            giveOrDrop(player, stack);
+            giveOrDrop(player, stack, sound);
         } else if (spot.getWorld() != null) {
             spot.getWorld().dropItem(spot, stack);
         }
@@ -627,11 +649,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             .map(name -> NomsJeu.materiau(name, getLogger(), "config.yml, blacklist"))
             .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
-    }
-
-    private boolean tryToAddToInventory(PlayerInventory inventory, ItemStack drop) {
-        HashMap<Integer, ItemStack> leftovers = inventory.addItem(drop);
-        return leftovers.isEmpty();
     }
 
     public void setPlayerPreference(UUID playerUUID, boolean enable) {
