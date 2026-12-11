@@ -23,6 +23,8 @@ Comptent aussi comme drops du bloc cassé :
 
 Le contenu d'un conteneur cassé tombe au sol, comme en vanilla. Réglages dans la section `drops-indirects` de `config.yml`.
 
+Un objet dont le plugin qui le fait tomber garde la vraie quantité de son côté (empileur d'objets comme WildStacker : une seule entité montre une pile de 64 et en porte des centaines, après la casse d'une pile de spawners ou d'un tonneau inventaire plein) n'est jamais retiré ni redonné à partir de sa pile visible : il est amené aux pieds du joueur au tick suivant, et le ramassage normal (empileur, pages d'inventaire) le prend en entier. Un tel objet se reconnaît à son ramassage par les créatures coupé ou à son nom affiché.
+
 Inventaire plein : ce qui n'entre pas tombe aux pieds du joueur, pour les drops du bloc comme pour les drops indirects, là où un plugin de pages d'inventaire peut encore le ranger dès son apparition. Le message « inventaire plein » ne part que si quelque chose reste vraiment au sol.
 
 Utilisé sur : **Opale**.

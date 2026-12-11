@@ -145,6 +145,14 @@ final class IndirectDropsListener implements Listener {
         w.open.removeIf(window -> window.kind() == Kind.BREAK && window.block().equals(block));
     }
 
+    /**
+     * Objet que le plugin qui le fait apparaître marque comme portant une autre quantité que sa pile (ramassage par
+     * les créatures coupé, nom affiché) : même règle que les pages d'inventaire pour un objet qu'elles ne rangent pas.
+     */
+    private static boolean hidesItsAmount(Item item) {
+        return !item.canMobPickup() || item.customName() != null;
+    }
+
     private static boolean isContainer(Block block) {
         BlockState state = block.getState(false);
         return state instanceof Container && !(state instanceof ShulkerBox);
@@ -259,6 +267,16 @@ final class IndirectDropsListener implements Listener {
         if (stack.isEmpty() || plugin.isBlacklisted(stack.getType())) return;
         Player player = Bukkit.getPlayer(target.player());
         if (player == null || plugin.shouldCancelEvent(player, target.material())) return;
+
+        // Quantité cachée : un empileur fait apparaître une pile visible et garde le vrai nombre de son côté (spawners
+        // ou tonneau cassés, jusqu'à des milliers d'objets dans une seule entité). Donner la pile visible et retirer
+        // l'entité perdait tout le reste : l'objet n'est ni retiré ni redonné, il est amené aux pieds du joueur au
+        // tick suivant et le ramassage normal (empileur, pages d'inventaire) le prend en entier.
+        if (hidesItsAmount(item)) {
+            UUID playerId = target.player();
+            plugin.later(() -> plugin.bringToFeet(playerId, item));
+            return;
+        }
 
         if (Thread.currentThread() == mainThread) {
             // Ce qui n'entre pas tombe aux pieds du joueur, comme le reste des drops du bloc

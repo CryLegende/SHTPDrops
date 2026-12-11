@@ -641,6 +641,18 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     }
 
     /**
+     * Fil principal : amène aux pieds du joueur un objet resté au sol, sans toucher à sa pile, pour que le ramassage
+     * normal le prenne en entier. Joueur parti ou passé dans un autre monde, objet déjà ramassé ou fusionné avec un
+     * autre : il reste là où il est.
+     */
+    void bringToFeet(UUID playerId, Item item) {
+        Player player = Bukkit.getPlayer(playerId);
+        if (player == null || !player.isOnline() || !item.isValid() || !player.getWorld().equals(item.getWorld())) return;
+        item.setVelocity(new org.bukkit.util.Vector());
+        item.teleport(player.getLocation());
+    }
+
+    /**
      * Pose aux pieds du joueur ce que son inventaire n'a pas pu prendre. Là, un autre plugin peut encore le ranger
      * dès son apparition (pages d'inventaire...) : le joueur n'est prévenu que si quelque chose reste vraiment au sol.
      */
