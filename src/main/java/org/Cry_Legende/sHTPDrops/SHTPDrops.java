@@ -1,10 +1,6 @@
 package org.Cry_Legende.sHTPDrops;
 
 import net.kyori.adventure.text.Component;
-import org.Cry_Legende.sHTPDrops.network.NetworkLink;
-import org.Cry_Legende.sHTPDrops.network.NetworkPreferences;
-import org.Cry_Legende.sHTPDrops.network.PreferencesDatabase;
-import org.Cry_Legende.sHTPDrops.network.ShNetworkLink;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -38,7 +34,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -56,15 +51,11 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private final Map<UUID, Boolean> playerPreferences = new ConcurrentHashMap<>();
     private File preferencesFile;
     private PreferencesFichier preferencesStore;
-    // Non nul seulement avec SHNetwork : les préférences vivent alors dans la base partagée
-    private NetworkPreferences network;
     private volatile YamlConfiguration messages;
     // config.yml lu par FichierConfig : complété des options nouvelles du jar, valeurs du jar par défaut
     private volatile YamlConfiguration config = new YamlConfiguration();
     // Délai minimal entre deux messages « inventaire plein » à un même joueur, en millisecondes
     private volatile long inventoryFullDelayMillis = 15000L;
-    // Section reseau de config.yml au démarrage : elle ne se relit pas à chaud
-    private String networkSignature;
     // Écrit depuis les threads des mondes (mort d'un mob) et du thread principal (déconnexion) : map concurrente
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
     /** Vrai sur le fil qui pose le reste d'un drop aux pieds du joueur : cet objet n'est pas un drop indirect. */
@@ -111,7 +102,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         this.blacklist = loadBlacklist();
         this.worldBlacklist = Set.copyOf(config.getStringList("worldBlacklist"));
         loadDropSettings();
-        networkSignature = networkSignature();
         setupPreferencesFile();
         migrateLegacyMessages();
         try {
@@ -120,11 +110,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             getLogger().log(Level.SEVERE, "messages.yml illisible, textes du jar utilisés : " + readError(e));
             messages = jarDefaults("messages.yml");
         }
-        enableNetwork();
-        // Avec le mode réseau, la base fait foi : le fichier local n'est lu que par /tpdrops import
-        if (network == null) {
-            loadPlayerPreferences();
-        }
+        loadPlayerPreferences();
         getServer().getPluginManager().registerEvents(this, this);
         // onEnable tourne sur le fil principal, celui où l'inventaire d'un joueur se touche sans risque
         getServer().getPluginManager().registerEvents(new IndirectDropsListener(this, mainThread), this);
@@ -145,40 +131,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
             unregisterPlaceholders.run();
             unregisterPlaceholders = null;
         }
-        if (network != null) {
-            network.stop();
-        } else {
-            // Le scheduler refuse les tâches d'un plugin en cours d'arrêt : écriture finale synchrone
-            preferencesStore.ecrire(new HashMap<>(this.playerPreferences), preferencesStore.nouvelleVersion());
-        }
+        // Le scheduler refuse les tâches d'un plugin en cours d'arrêt : écriture finale synchrone
+        preferencesStore.ecrire(new HashMap<>(this.playerPreferences), preferencesStore.nouvelleVersion());
         instance = null;
-    }
-
-    /**
-     * Passe en mode réseau si SHNetwork est installé et 'reseau.actif' est vrai. Les classes qui touchent à SHNetwork
-     * ne sont chargées qu'ici : sans lui, le plugin se comporte exactement comme avant.
-     */
-    private void enableNetwork() {
-        if (!config.getBoolean("reseau.actif", true)) return;
-        if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork")) return;
-        PreferencesDatabase db = null;
-        try {
-            NetworkLink link = ShNetworkLink.open();
-            db = new PreferencesDatabase(
-                config.getString("reseau.base-de-donnees.url"),
-                config.getString("reseau.base-de-donnees.utilisateur"),
-                config.getString("reseau.base-de-donnees.mot-de-passe"),
-                Math.max(250, config.getInt("reseau.base-de-donnees.delai-ms", 3000)));
-            db.createTable();
-            Duration wait = Duration.ofSeconds(Math.max(1, config.getInt("reseau.attente-max-secondes", 10)));
-            NetworkPreferences net = new NetworkPreferences(this, playerPreferences, db, link, wait);
-            net.start();
-            network = net;
-            getLogger().info("SHNetwork détecté : les préférences des joueurs sont partagées entre les serveurs (base partagée).");
-        } catch (Exception | LinkageError e) {
-            if (db != null) db.close();
-            getLogger().log(Level.SEVERE, "SHNetwork présent mais inutilisable, préférences locales à ce serveur : " + e);
-        }
     }
 
     /** Textes qui étaient dans config.yml et sont maintenant dans messages.yml (mêmes noms de clés). */
@@ -270,14 +225,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         to.sendMessage(LegacyComponentSerializer.legacyAmpersand().deserialize(rawMessage(key, values)));
     }
 
-    private String networkSignature() {
-        return String.valueOf(config.getConfigurationSection("reseau") == null
-            ? "" : config.getConfigurationSection("reseau").getValues(true));
-    }
-
     /**
-     * /shtpdrops reload : relit config.yml et messages.yml. Un fichier illisible ne change rien. preferences.json et la
-     * base ne sont pas touchés ; la section reseau ne se relit qu'au démarrage.
+     * /shtpdrops reload : relit config.yml et messages.yml. Un fichier illisible ne change rien. preferences.json n'est
+     * pas touché.
      */
     void reload(CommandSender sender) {
         YamlConfiguration newConfig;
@@ -299,9 +249,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         loadDropSettings();
         messages = newMessages;
         sendMessage(sender, "reload-done", "blocks", String.valueOf(blacklist.size()), "worlds", String.valueOf(worldBlacklist.size()));
-        if (!networkSignature().equals(networkSignature)) {
-            sendMessage(sender, "reload-restart");
-        }
     }
 
     /** /shtpdrops info : pourquoi le ramassage automatique est actif ou non pour un joueur en ligne. */
@@ -324,25 +271,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         sendMessage(sender, "info-world", "world", target.getWorld().getName(), "value", worldBlocked ? blocked : ok);
         sendMessage(sender, "info-result", "value",
             rawMessage(permission && preference && !creative && !worldBlocked ? "info-active" : "info-inactive"));
-    }
-
-    /** /shtpdrops import (aussi /tpdrops import) : reprend preferences.json dans la base partagée (une fois, sans écraser ce qui y est déjà). */
-    void importPreferences(CommandSender sender) {
-        if (network == null) {
-            sender.sendMessage(getMessage("reseau-inactif"));
-            return;
-        }
-        network.importFile(preferencesFile.toPath(), (counts, error) -> {
-            if (error != null) {
-                sender.sendMessage(LegacyComponentSerializer.legacyAmpersand().deserialize(
-                    rawMessage("reseau-import-erreur").replace("%erreur%", error)));
-            } else {
-                sender.sendMessage(LegacyComponentSerializer.legacyAmpersand().deserialize(
-                    rawMessage("reseau-import")
-                        .replace("%ajoutes%", String.valueOf(counts[0]))
-                        .replace("%deja%", String.valueOf(counts[1]))));
-            }
-        });
     }
 
     private boolean hasPermission(Player player) {
@@ -492,12 +420,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-        // Ancien nom de /shtpdrops import (la console et ceux qui ont shtpdrops.admin.import)
-        if (cmd.getName().equalsIgnoreCase("tpdrops") && args.length > 0 && args[0].equalsIgnoreCase("import")
-            && AdminCommand.canUse(sender, "import")) {
-            importPreferences(sender);
-            return true;
-        }
         if (cmd.getName().equalsIgnoreCase("tpdrops") && sender instanceof Player) {
             Player player = (Player) sender;
             if (!hasPermission(player)) {
@@ -683,10 +605,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     }
 
     public void setPlayerPreference(UUID playerUUID, boolean enable) {
-        if (network != null) {
-            network.set(playerUUID, enable);
-            return;
-        }
         if (enable) {
             // Activer signifie retirer la préférence "false" (le défaut est true)
             playerPreferences.remove(playerUUID);

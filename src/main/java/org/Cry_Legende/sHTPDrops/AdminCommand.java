@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /shtpdrops import|reload|info : l'administration du plugin, chaque sous-commande avec sa permission
+ * /shtpdrops reload|info : l'administration du plugin, chaque sous-commande avec sa permission
  * (shtpdrops.admin les donne toutes).
  */
 final class AdminCommand implements TabExecutor {
 
-    private static final List<String> SUBCOMMANDS = List.of("import", "reload", "info");
+    private static final List<String> SUBCOMMANDS = List.of("reload", "info");
 
     private final SHTPDrops plugin;
 
@@ -44,7 +44,6 @@ final class AdminCommand implements TabExecutor {
             return true;
         }
         switch (sub) {
-            case "import" -> plugin.importPreferences(sender);
             case "reload" -> plugin.reload(sender);
             case "info" -> {
                 if (args.length < 2) {
