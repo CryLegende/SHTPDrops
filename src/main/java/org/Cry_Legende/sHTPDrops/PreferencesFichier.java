@@ -3,11 +3,11 @@ package org.Cry_Legende.sHTPDrops;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
+import org.Cry_Legende.socle.Ecriture;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,21 +62,14 @@ final class PreferencesFichier {
         return ++demandee;
     }
 
-    /** Écrit l'instantané, sauf si une sauvegarde plus récente est déjà passée. Fichier temporaire puis remplacement. */
+    /** Écrit l'instantané, sauf si une sauvegarde plus récente est déjà passée. */
     synchronized void ecrire(Map<UUID, Boolean> instantane, long version) {
         if (version < ecrite) return;
-        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        try (Writer writer = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8)) {
-            gson.toJson(instantane, TYPE, writer);
-        } catch (IOException e) {
-            warn.accept("preferences.json non enregistré : " + e.getMessage());
-            return;
-        }
         try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Ecriture.ecrire(file.toPath(), gson.toJson(instantane, TYPE));
             ecrite = version;
         } catch (IOException e) {
-            warn.accept("preferences.json non remplacé : " + e.getMessage());
+            warn.accept("preferences.json non enregistré : " + e.getMessage());
         }
     }
 }

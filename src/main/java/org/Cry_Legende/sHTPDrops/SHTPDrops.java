@@ -155,11 +155,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         return empty;
     }
 
-    /** Cause d'une erreur de lecture sur une ligne, sans le nom du fichier ajouté par FichierConfig. */
+    /** Ce qui ne va pas dans un fichier, sans son nom : la phrase qui l'entoure le donne déjà. */
     private static String readError(Exception e) {
-        Throwable cause = e instanceof InvalidConfigurationException && e.getCause() instanceof InvalidConfigurationException
-            ? e.getCause() : e;
-        return String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
+        return e.getCause() instanceof InvalidConfigurationException unnamed ? unnamed.getMessage() : e.getMessage();
     }
 
     /** Texte de messages.yml sans couleurs appliquées ; chaque paire de {@code values} remplace {nom} par sa valeur. */
