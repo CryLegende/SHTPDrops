@@ -19,9 +19,11 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -39,6 +41,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * BlockBreakEvent quand le bloc ne lâche rien lui-même. Coup : le temps de l'événement. Bloc tombé : tant que le bloc
  * est encore en place, c'est-à-dire pendant que le jeu lâche son butin. Une fenêtre ne vaut que pour le tick en
  * cours.</p>
+ *
+ * <p>Une casse annoncée par un autre plugin (enchant de zone) n'a pas de BlockDropItemEvent : sa fenêtre se ferme avec la casse
+ * pendant laquelle elle a été annoncée, et au plus tard au geste suivant d'un autre joueur ou à une mort. Sans cela, ce que
+ * d'autres lâchent à côté dans le même tick irait à celui qui casse.</p>
  */
 final class IndirectDropsListener implements Listener {
 
@@ -66,6 +72,16 @@ final class IndirectDropsListener implements Listener {
                 if (window.source() == source) return window;
             }
             return null;
+        }
+
+        /** Ferme cette fenêtre et celles ouvertes après elle, pendant qu'elle était traitée. */
+        void close(Window window) {
+            open.subList(open.indexOf(window), open.size()).clear();
+        }
+
+        /** Garde cette fenêtre et ferme celles ouvertes après elle. */
+        void closeNested(Window window) {
+            open.subList(open.indexOf(window) + 1, open.size()).clear();
         }
     }
 
@@ -109,8 +125,26 @@ final class IndirectDropsListener implements Listener {
 
     // ------------------------------------------------------------------ casse d'un bloc
 
+    /** Ferme les casses en attente de butin, sauf celles de ce joueur (null : toutes). */
+    private void closeBreaks(@Nullable UUID except) {
+        Windows w = openThisTick();
+        if (w != null) w.open.removeIf(window -> window.kind() == Kind.BREAK && !window.player().equals(except));
+    }
+
+    /** Un joueur meurt, ou en tue un autre être vivant : ce qui tombe alors n'est pas le butin d'une casse déjà finie. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onDeath(EntityDeathEvent event) {
+        Player killer = event.getEntity().getKiller();
+        if (event.getEntity() instanceof Player) {
+            closeBreaks(null);
+        } else if (killer != null) {
+            closeBreaks(killer.getUniqueId());
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBreakStart(BlockBreakEvent event) {
+        closeBreaks(event.getPlayer().getUniqueId());
         IndirectSettings settings = plugin.indirect();
         if (!settings.pluginDrops() && !settings.unsupported()) return;
         Player player = event.getPlayer();
@@ -127,14 +161,18 @@ final class IndirectDropsListener implements Listener {
         Window window = w == null ? null : w.find(event);
         if (window == null) return;
         if (event.isCancelled()) {
-            w.open.remove(window);
+            w.close(window);
             return;
         }
         if (plugin.indirect().unsupported()) {
             follow(event.getBlock(), window.player(), null, 0);
         }
-        // Sinon le jeu lâche le butin du bloc juste après (BlockDropItemEvent) : la fenêtre reste ouverte jusque-là
-        if (!event.isDropItems()) w.open.remove(window);
+        // Le jeu lâche le butin du bloc juste après (BlockDropItemEvent) : sa fenêtre reste ouverte jusque-là, seule
+        if (event.isDropItems()) {
+            w.closeNested(window);
+        } else {
+            w.close(window);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -142,7 +180,12 @@ final class IndirectDropsListener implements Listener {
         Windows w = openThisTick();
         if (w == null) return;
         Block block = event.getBlock();
-        w.open.removeIf(window -> window.kind() == Kind.BREAK && window.block().equals(block));
+        for (Window window : w.open) {
+            if (window.kind() == Kind.BREAK && window.block().equals(block)) {
+                w.close(window);
+                return;
+            }
+        }
     }
 
     /**
