@@ -231,7 +231,7 @@ final class IndirectDropsListener implements Listener {
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onItemSpawn(ItemSpawnEvent event) {
         Windows w = openThisTick();
-        // Reste d'un drop que ce plugin pose lui-même aux pieds du joueur : déjà traité
+        // Drop que ce plugin pose lui-même au sol : déjà traité
         if (w == null || plugin.isDroppingRest()) return;
         Item item = event.getEntity();
         Location at = item.getLocation();
@@ -258,7 +258,8 @@ final class IndirectDropsListener implements Listener {
             }
         }
         if (target == null) return;
-        if (item.getPickupDelay() >= NEVER_PICKUP || !item.canPlayerPickup()) return;
+        // Un objet qu'un joueur vient de jeter à côté du bloc est à lui, pas à celui qui casse
+        if (item.getPickupDelay() >= NEVER_PICKUP || !item.canPlayerPickup() || item.getThrower() != null) return;
         // Le contenu d'un conteneur cassé tombe au sol (voir SHTPDrops#onBlockBreak) ; lu ici, pas à chaque casse
         if (target.kind() == Kind.BREAK && isContainer(target.block())) return;
         UUID owner = item.getOwner();
