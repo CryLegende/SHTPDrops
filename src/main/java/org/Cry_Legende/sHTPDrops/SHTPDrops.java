@@ -40,6 +40,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     // --- API Fields ---
@@ -60,7 +61,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     private volatile long inventoryFullDelayMillis = 15000L;
     // Écrit depuis les threads des mondes (mort d'un mob) et du thread principal (déconnexion) : map concurrente
     private final Map<UUID, Long> lastInventoryFullMessage = new ConcurrentHashMap<>();
-    /** Vrai sur le fil qui pose le reste d'un drop aux pieds du joueur : cet objet n'est pas un drop indirect. */
+    /** Vrai sur le fil qui pose lui-même un drop au sol : cet objet n'est pas un drop indirect. */
     private final ThreadLocal<Boolean> droppingRest = ThreadLocal.withInitial(() -> Boolean.FALSE);
     // Fil principal du serveur : seul à toucher l'inventaire d'un joueur, les fils des régions lui passent la main
     private volatile Thread mainThread;
@@ -294,50 +295,31 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         lastInventoryFullMessage.remove(event.getPlayer().getUniqueId());
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityDeath(EntityDeathEvent event) {
-        if (event.isCancelled() || !(event.getEntity() instanceof LivingEntity)) return;
-
         LivingEntity entity = event.getEntity();
         Player killer = entity.getKiller();
-
-        if (killer != null && !(entity instanceof Player) && shouldHandleLoot(killer)) {
-            if (isMainThread()) {
-                List<ItemStack> drops = new ArrayList<>(event.getDrops());
-                event.getDrops().clear();
-                for (ItemStack drop : drops) {
-                    ItemStack rest = store(killer.getInventory(), drop);
-                    if (rest != null) {
-                        dropAtFeet(killer, rest);
-                    }
-                }
-            } else {
-                // Fil d'une région : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
-                List<ItemStack> copies = new ArrayList<>(event.getDrops().size());
-                for (ItemStack drop : event.getDrops()) {
-                    if (drop != null && !drop.isEmpty()) {
-                        copies.add(drop.clone());
-                    }
-                }
-                UUID killerId = killer.getUniqueId();
-                Location spot = entity.getLocation();
-                // Plugin en cours d'arrêt : le butin reste à l'événement et tombe comme en vanilla
-                if (later(() -> {
-                    for (ItemStack copy : copies) {
-                        giveLater(killerId, copy, spot, false);
-                    }
-                })) {
-                    event.getDrops().clear();
-                }
-            }
-        }
+        if (killer == null || entity instanceof Player || shouldCancelEvent(killer, null)) return;
+        // Pas de son de ramassage pour le butin des créatures
+        deliver(killer, event.getDrops().stream(), entity.getLocation(), false, () -> event.getDrops().clear());
     }
 
-    private boolean shouldHandleLoot(Player player) {
-        return hasPermission(player) &&
-            player.getGameMode() != GameMode.CREATIVE &&
-            !worldBlacklist.contains(player.getWorld().getName()) &&
-            playerPreferences.getOrDefault(player.getUniqueId(), true);
+    /**
+     * Remet des drops au joueur : tout de suite sur le fil principal, au tick suivant depuis le fil d'une région, qui ne touche
+     * pas à l'inventaire d'un joueur. {@code take} les retire de l'événement ; plugin en cours d'arrêt, il n'est pas appelé et
+     * le jeu lâche les drops lui-même.
+     */
+    private void deliver(Player player, Stream<ItemStack> drops, Location spot, boolean sound, Runnable take) {
+        List<ItemStack> stacks = drops.filter(stack -> stack != null && !stack.isEmpty()).map(ItemStack::clone).toList();
+        if (isMainThread()) {
+            take.run();
+            stacks.forEach(stack -> giveOrDrop(player, stack, sound));
+        } else {
+            UUID playerId = player.getUniqueId();
+            if (later(() -> stacks.forEach(stack -> giveLater(playerId, stack, spot, sound)))) {
+                take.run();
+            }
+        }
     }
 
     /**
@@ -369,47 +351,14 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         inventory.clear();
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockDropItem(BlockDropItemEvent event) {
-        if (event.isCancelled()) return;
-
-        Player player = event.getPlayer();
-        Material type = event.getBlockState().getType();
-
-        if (shouldCancelEvent(player, type)) return;
-
-        if (isMainThread()) {
-            event.setCancelled(true);
-            for (Item drop : event.getItems()) {
-                ItemStack rest = store(player.getInventory(), drop.getItemStack());
-                if (rest != null) {
-                    dropAtFeet(player, rest);
-                } else {
-                    playPickupSound(player);
-                }
-            }
-        } else {
-            // Fil d'une région : l'inventaire du joueur ne se touche que sur le fil principal, au tick suivant
-            List<ItemStack> copies = new ArrayList<>(event.getItems().size());
-            for (Item drop : event.getItems()) {
-                ItemStack stack = drop.getItemStack();
-                if (!stack.isEmpty()) {
-                    copies.add(stack.clone());
-                }
-            }
-            UUID playerId = player.getUniqueId();
-            Location spot = event.getBlock().getLocation();
-            // Plugin en cours d'arrêt : l'événement n'est pas annulé, le jeu lâche les drops
-            if (later(() -> {
-                for (ItemStack copy : copies) {
-                    giveLater(playerId, copy, spot, true);
-                }
-            })) {
-                event.setCancelled(true);
-            }
-        }
+        if (shouldCancelEvent(event.getPlayer(), event.getBlockState().getType())) return;
+        deliver(event.getPlayer(), event.getItems().stream().map(Item::getItemStack), event.getBlock().getLocation(), true,
+            () -> event.setCancelled(true));
     }
 
+    /** Vrai quand les drops de ce bloc (null : butin d'une créature) ne vont pas dans l'inventaire de ce joueur. */
     public boolean shouldCancelEvent(Player player, @Nullable Material type) {
         if (type != null && blacklist.contains(type)) {
             return true;
@@ -543,7 +492,9 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     private void giveOrDrop(Player player, ItemStack stack, boolean sound) {
         ItemStack rest = sound ? give(player, stack) : store(player.getInventory(), stack);
-        if (rest != null) dropAtFeet(player, rest);
+        // Aux pieds du joueur, un autre plugin peut encore ranger l'objet dès son apparition (pages d'inventaire...) : le
+        // joueur n'est prévenu que si quelque chose reste vraiment au sol
+        if (rest != null && drop(player.getLocation(), rest)) sendInventoryFullMessage(player);
     }
 
     /**
@@ -554,13 +505,12 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         giveLater(playerId, stack, spot, true);
     }
 
-    /** {@code sound} faux pour le butin des mobs, qui n'a jamais joué le son de ramassage. */
-    void giveLater(UUID playerId, ItemStack stack, Location spot, boolean sound) {
+    private void giveLater(UUID playerId, ItemStack stack, Location spot, boolean sound) {
         Player player = Bukkit.getPlayer(playerId);
-        if (player != null && player.isOnline() && player.getWorld().equals(spot.getWorld())) {
+        if (player != null && player.getWorld().equals(spot.getWorld())) {
             giveOrDrop(player, stack, sound);
         } else if (spot.getWorld() != null) {
-            spot.getWorld().dropItem(spot, stack);
+            drop(spot, stack);
         }
     }
 
@@ -571,29 +521,32 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      */
     void bringToFeet(UUID playerId, Item item) {
         Player player = Bukkit.getPlayer(playerId);
-        if (player == null || !player.isOnline() || !item.isValid() || !player.getWorld().equals(item.getWorld())) return;
+        if (player == null || !item.isValid() || !player.getWorld().equals(item.getWorld())) return;
         item.setVelocity(new org.bukkit.util.Vector());
         item.teleport(player.getLocation());
     }
 
     /**
-     * Pose aux pieds du joueur ce que son inventaire n'a pas pu prendre. Là, un autre plugin peut encore le ranger
-     * dès son apparition (pages d'inventaire...) : le joueur n'est prévenu que si quelque chose reste vraiment au sol.
+     * Pose un drop au sol, en piles de taille normale : un empileur donne le butin de toute une pile de créatures en une seule
+     * pile de plusieurs centaines d'objets, et le jeu perd à l'enregistrement un objet au sol de plus de 99. Vrai si quelque
+     * chose y est resté (une apparition annulée : l'objet a été rangé ailleurs, il n'est jamais entré dans le monde).
      */
-    void dropAtFeet(Player player, ItemStack rest) {
-        if (rest == null || rest.isEmpty()) return;
-        Item dropped;
+    private boolean drop(Location spot, ItemStack stack) {
+        boolean onGround = false;
         droppingRest.set(Boolean.TRUE);
         try {
-            dropped = player.getWorld().dropItem(player.getLocation(), rest);
+            for (int amount : PilesNormales.decouper(stack.getAmount(), stack.getMaxStackSize())) {
+                ItemStack pile = stack.clone();
+                pile.setAmount(amount);
+                onGround |= spot.getWorld().dropItem(spot, pile).isValid();
+            }
         } finally {
             droppingRest.set(Boolean.FALSE);
         }
-        // Apparition annulée (objet rangé ailleurs en entier) : l'entité n'est jamais entrée dans le monde
-        if (dropped.isValid()) sendInventoryFullMessage(player);
+        return onGround;
     }
 
-    /** Vrai pendant {@link #dropAtFeet} sur ce fil. */
+    /** Vrai pendant {@link #drop} sur ce fil. */
     boolean isDroppingRest() {
         return droppingRest.get();
     }
