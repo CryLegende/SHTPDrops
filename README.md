@@ -37,7 +37,7 @@ Utilisé sur : **Opale**.
 
 | Commande | Alias | Description | Permission |
 |---|---|---|---|
-| `/tpdrops` | — | Active ou désactive le ramassage automatique des drops pour soi. | `shtpdrops.use` |
+| `/tpdrops` | — | Active ou désactive le ramassage automatique des drops pour soi. Sans la permission, le joueur lit comment l'obtenir (`noPermissionMessage` de `messages.yml`). | `shtpdrops.use` |
 | `/shtpdrops reload` | — | Relit `config.yml` et `messages.yml` (un fichier illisible ne change rien). | `shtpdrops.admin.reload` |
 | `/shtpdrops info <joueur>` | — | Dit pourquoi le ramassage est actif ou non pour un joueur en ligne. | `shtpdrops.admin.info` |
 

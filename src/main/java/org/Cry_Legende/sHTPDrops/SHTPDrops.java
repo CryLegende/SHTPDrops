@@ -371,23 +371,16 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-        if (cmd.getName().equalsIgnoreCase("tpdrops") && sender instanceof Player) {
-            Player player = (Player) sender;
-            if (!hasPermission(player)) {
-                player.sendMessage(getMessage("noPermissionMessage"));
-                return true;
-            }
-            UUID playerId = player.getUniqueId();
-            boolean isCurrentlyEnabled = playerPreferences.getOrDefault(playerId, true);
-
-            // On inverse l'état actuel
-            setPlayerPreference(playerId, !isCurrentlyEnabled);
-
-            String messageKey = isCurrentlyEnabled ? "disabledMessage" : "enabledMessage";
-            player.sendMessage(getMessage(messageKey));
-            return true;
+        if (!(sender instanceof Player player)) {
+            sendMessage(sender, "players-only");
+        } else if (!hasPermission(player)) {
+            sendMessage(player, "noPermissionMessage");
+        } else {
+            boolean enable = !playerPreferences.getOrDefault(player.getUniqueId(), true);
+            setPlayerPreference(player.getUniqueId(), enable);
+            sendMessage(player, enable ? "enabledMessage" : "disabledMessage");
         }
-        return false;
+        return true;
     }
 
     private void setupPreferencesFile() {

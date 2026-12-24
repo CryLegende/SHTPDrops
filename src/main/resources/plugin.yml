@@ -8,10 +8,10 @@ author: Cry_Legende
 softdepend: [PlaceholderAPI]
 
 commands:
+  # Sans « permission » ici : le jeu répondrait « commande inconnue » à qui ne l'a pas encore, au lieu du texte du plugin
   tpdrops:
-    description: Toggle the SHTPDrops functionality.
+    description: Active ou désactive le ramassage automatique des drops pour soi.
     usage: /<command>
-    permission: shtpdrops.use
   shtpdrops:
     description: Administration de SHTPDrops.
     usage: /<command> <reload|info>

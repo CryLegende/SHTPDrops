@@ -3,6 +3,8 @@
 # /tpdrops : ramassage automatique activé ou désactivé par le joueur.
 enabledMessage: "&7&l« &a&lSH &8&l» &7Ramassage automatique des drops &aactivé&7."
 disabledMessage: "&7&l« &e&lSH &8&l» &7Ramassage automatique des drops &edésactivé&7."
+# /tpdrops tapé dans la console
+players-only: "&7&l« &c&lSH &8&l» &7Cette commande est réservée aux &cjoueurs&7."
 # Joueur qui n'a pas shtpdrops.use
 noPermissionMessage: "&7&l« &e&lSH &8&l» &fCette commande est obtenue après avoir fini la quête &5L'éveil du Néant&f. Mais cela en vaut-il vraiment le coup ?.."
 # Drop resté au sol parce que l'inventaire est plein (au plus un message par delai-inventaire-plein de config.yml). Rien n'est dit
