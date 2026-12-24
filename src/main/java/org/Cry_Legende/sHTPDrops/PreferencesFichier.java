@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * preferences.json (mode local) : les joueurs qui ont coupé la téléportation des drops. Chaque sauvegarde porte un
+ * preferences.json : les joueurs qui ont coupé la téléportation des drops. Chaque sauvegarde porte un
  * numéro, pris au moment où elle est demandée : une écriture asynchrone en retard ne remet jamais en place une
  * préférence plus ancienne que celle déjà écrite.
  */
@@ -45,7 +45,7 @@ final class PreferencesFichier {
             Map<UUID, Boolean> loaded = gson.fromJson(reader, TYPE);
             return loaded == null ? new HashMap<>() : new HashMap<>(loaded);
         } catch (IOException | JsonParseException e) {
-            warn.accept("Could not load preferences.json: " + e.getMessage());
+            warn.accept("preferences.json illisible, une copie est gardée dans preferences.json.corrupt : " + e.getMessage());
             // La prochaine sauvegarde réécrira le fichier : on garde une copie du fichier illisible
             try {
                 Files.copy(file.toPath(), new File(file.getParentFile(), "preferences.json.corrupt").toPath(),
@@ -69,14 +69,14 @@ final class PreferencesFichier {
         try (Writer writer = Files.newBufferedWriter(tmp.toPath(), StandardCharsets.UTF_8)) {
             gson.toJson(instantane, TYPE, writer);
         } catch (IOException e) {
-            warn.accept("Could not save preferences.json: " + e.getMessage());
+            warn.accept("preferences.json non enregistré : " + e.getMessage());
             return;
         }
         try {
             Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             ecrite = version;
         } catch (IOException e) {
-            warn.accept("Could not replace preferences.json: " + e.getMessage());
+            warn.accept("preferences.json non remplacé : " + e.getMessage());
         }
     }
 }

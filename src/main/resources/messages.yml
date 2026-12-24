@@ -1,4 +1,4 @@
-# Messages de SHTPDrops. Codes couleur &. Une clé absente reprend le texte livré avec le plugin.
+# Messages de SHTPDrops. Couleurs avec & et &#RRVVBB. Une clé absente reprend le texte livré avec le plugin.
 
 # /tpdrops : ramassage automatique activé ou désactivé par le joueur.
 enabledMessage: "&7&l« &a&lSH &8&l» &7Ramassage automatique des drops &aactivé&7."

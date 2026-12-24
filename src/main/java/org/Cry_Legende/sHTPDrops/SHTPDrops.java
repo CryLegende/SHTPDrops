@@ -1,16 +1,15 @@
 package org.Cry_Legende.sHTPDrops;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.Cry_Legende.socle.Couleurs;
 import org.Cry_Legende.socle.FichierConfig;
 import org.Cry_Legende.socle.NomsJeu;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Container;
 import org.bukkit.block.ShulkerBox;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -26,16 +25,16 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.java.JavaPlugin;
-
 import org.jetbrains.annotations.Nullable;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -85,13 +84,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
 
     @Override
     public void onEnable() {
-        // Un chargement à chaud (plugman load) n'enregistre pas les permissions de plugin.yml : on les déclare ici
-        org.bukkit.plugin.PluginManager pluginManager = getServer().getPluginManager();
-        for (org.bukkit.permissions.Permission permission : getPluginMeta().getPermissions()) {
-            if (pluginManager.getPermission(permission.getName()) == null) {
-                pluginManager.addPermission(permission);
-            }
-        }
+        Socle.demarrer(this);
         instance = this;
         mainThread = Thread.currentThread();
         this.api = new SHTPDropsAPI(this);
@@ -106,7 +99,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         this.worldBlacklist = Set.copyOf(config.getStringList("worldBlacklist"));
         loadDropSettings();
         setupPreferencesFile();
-        migrateLegacyMessages();
         try {
             messages = readMessages();
         } catch (IOException | InvalidConfigurationException e) {
@@ -121,7 +113,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         AdminCommand admin = new AdminCommand(this);
         this.getCommand("shtpdrops").setExecutor(admin);
         this.getCommand("shtpdrops").setTabCompleter(admin);
-        if (pluginManager.isPluginEnabled("PlaceholderAPI")) {
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             unregisterPlaceholders = TpDropsExpansion.register(this);
         }
     }
@@ -137,44 +129,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         // Le scheduler refuse les tâches d'un plugin en cours d'arrêt : écriture finale synchrone
         preferencesStore.ecrire(new HashMap<>(this.playerPreferences), preferencesStore.nouvelleVersion());
         instance = null;
-    }
-
-    /** Textes qui étaient dans config.yml et sont maintenant dans messages.yml (mêmes noms de clés). */
-    private static final List<String> LEGACY_MESSAGES = List.of(
-        "enabledMessage", "disabledMessage", "noPermissionMessage", "inventoryFullMessage");
-
-    /**
-     * Reprend dans messages.yml les textes encore écrits dans config.yml, pour garder ceux du serveur : un messages.yml
-     * créé maintenant reçoit tous les textes de config.yml, un messages.yml existant reçoit ceux qui lui manquent.
-     * config.yml n'est plus lu ensuite pour ces textes.
-     */
-    private void migrateLegacyMessages() {
-        File file = new File(getDataFolder(), "messages.yml");
-        boolean created = !file.exists();
-        if (created) saveResource("messages.yml", false);
-        try {
-            List<String> lines = new ArrayList<>(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
-            boolean changed = false;
-            for (String key : LEGACY_MESSAGES) {
-                String text = config.getString(key);
-                if (text == null) continue;
-                String line = key + ": \"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-                int index = -1;
-                for (int i = 0; i < lines.size(); i++) {
-                    if (lines.get(i).startsWith(key + ":")) index = i;
-                }
-                if (index < 0) {
-                    lines.add(line);
-                    changed = true;
-                } else if (created) {
-                    lines.set(index, line);
-                    changed = true;
-                }
-            }
-            if (changed) Files.write(file.toPath(), lines, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            getLogger().log(Level.WARNING, "Textes de config.yml non repris dans messages.yml : " + e.getMessage());
-        }
     }
 
     /**
@@ -208,11 +162,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         return String.valueOf(cause.getMessage()).replaceAll("\\s+", " ").trim();
     }
 
-    /** Texte de messages.yml, couleurs appliquées. */
-    private Component getMessage(String key) {
-        return LegacyComponentSerializer.legacyAmpersand().deserialize(rawMessage(key));
-    }
-
     /** Texte de messages.yml sans couleurs appliquées ; chaque paire de {@code values} remplace {nom} par sa valeur. */
     String rawMessage(String key, String... values) {
         // getString(key) et non getString(key, défaut) : seul le premier reprend le texte livré avec le jar
@@ -225,7 +174,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     }
 
     void sendMessage(CommandSender to, String key, String... values) {
-        to.sendMessage(LegacyComponentSerializer.legacyAmpersand().deserialize(rawMessage(key, values)));
+        to.sendMessage(Couleurs.composant(rawMessage(key, values)));
     }
 
     /**
@@ -391,7 +340,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
                 getDataFolder().mkdirs();
                 preferencesFile.createNewFile();
             } catch (IOException e) {
-                getLogger().severe("Could not create preferences.json: " + e.getMessage());
+                getLogger().severe("preferences.json impossible à créer : " + e.getMessage());
             }
         }
     }
@@ -409,13 +358,13 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         Bukkit.getScheduler().runTaskAsynchronously(this, () -> preferencesStore.ecrire(prefsToSave, version));
     }
 
-    /** Sections drops-indirects et son-ramassage de config.yml. */
+    /** Sections drops-indirects et son-ramassage de config.yml, et le délai du message « inventaire plein ». */
     private void loadDropSettings() {
         indirect = IndirectSettings.load(config.getConfigurationSection("drops-indirects"), getLogger()::warning);
         inventoryFullDelayMillis = Math.max(0L, config.getLong("delai-inventaire-plein", 15)) * 1000L;
         String name = config.getString("son-ramassage.nom", "ENTITY_ITEM_PICKUP");
         boolean silent = name == null || name.isBlank() || name.trim().equalsIgnoreCase("none");
-        Sound sound = silent ? null : soundNamed(name);
+        Sound sound = silent ? null : NomsJeu.son(name, null, null);
         if (sound == null && !silent) {
             getLogger().warning("son-ramassage.nom : son inconnu « " + name + " », ENTITY_ITEM_PICKUP à la place.");
             sound = Sound.ENTITY_ITEM_PICKUP;
@@ -423,11 +372,6 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         pickupSound = new PickupSound(sound,
             (float) config.getDouble("son-ramassage.volume", 0.2),
             (float) config.getDouble("son-ramassage.hauteur", 1.5));
-    }
-
-    /** Ancien nom (ENTITY_ITEM_PICKUP) ou clé (minecraft:entity.item.pickup), null si inconnu. */
-    private static Sound soundNamed(String raw) {
-        return NomsJeu.son(raw, null, null);
     }
 
     IndirectSettings indirect() {
@@ -568,7 +512,7 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         long lastSent = lastInventoryFullMessage.getOrDefault(player.getUniqueId(), 0L);
         if (now - lastSent >= inventoryFullDelayMillis) {
             lastInventoryFullMessage.put(player.getUniqueId(), now);
-            player.sendMessage(getMessage("inventoryFullMessage"));
+            sendMessage(player, "inventoryFullMessage");
         }
     }
 

@@ -58,6 +58,10 @@ Utilisé sur : **Opale**.
 
 Le menu `/settings` s'en sert : option à débloquer (avec la quête qui la donne) ou à activer et désactiver.
 
+## Pour les autres plugins
+
+`SHTPDrops.getApi()` : `isTpDropsActive`, `hasPlayerToggledTpDropsOn`, `setTpDropsForPlayer`, et les listes noires. Le rendu est null quand le plugin est éteint.
+
 ## Configuration
 
 Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'ouvrir :
