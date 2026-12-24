@@ -125,10 +125,18 @@ final class IndirectDropsListener implements Listener {
 
     // ------------------------------------------------------------------ casse d'un bloc
 
-    /** Ferme les casses en attente de butin, sauf celles de ce joueur (null : toutes). */
+    /**
+     * Ferme les casses en attente de butin, sauf celles de ce joueur (null : toutes). Celles qui sont ouvertes sont toujours du
+     * même joueur, chaque casse fermant ici celles des autres : la première suffit à le savoir, même avec cinquante blocs cassés.
+     */
     private void closeBreaks(@Nullable UUID except) {
         Windows w = openThisTick();
-        if (w != null) w.open.removeIf(window -> window.kind() == Kind.BREAK && !window.player().equals(except));
+        if (w == null) return;
+        for (Window window : w.open) {
+            if (window.kind() != Kind.BREAK) continue;
+            if (!window.player().equals(except)) w.open.removeIf(other -> other.kind() == Kind.BREAK);
+            return;
+        }
     }
 
     /** Un joueur meurt, ou en tue un autre être vivant : ce qui tombe alors n'est pas le butin d'une casse déjà finie. */

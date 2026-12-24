@@ -37,9 +37,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     // --- API Fields ---
@@ -247,8 +247,10 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
         LivingEntity entity = event.getEntity();
         Player killer = entity.getKiller();
         if (killer == null || entity instanceof Player || shouldCancelEvent(killer, null)) return;
+        // Des copies : un autre plugin a pu mettre ici un objet à lui, dont le rangement changerait la quantité
+        List<ItemStack> drops = event.getDrops().stream().filter(stack -> stack != null && !stack.isEmpty()).map(ItemStack::clone).toList();
         // Pas de son de ramassage pour le butin des créatures
-        deliver(killer, event.getDrops().stream(), entity.getLocation(), false, () -> event.getDrops().clear());
+        deliver(killer, drops, entity::getLocation, false, () -> event.getDrops().clear());
     }
 
     /**
@@ -256,14 +258,14 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
      * pas à l'inventaire d'un joueur. {@code take} les retire de l'événement ; plugin en cours d'arrêt, il n'est pas appelé et
      * le jeu lâche les drops lui-même.
      */
-    private void deliver(Player player, Stream<ItemStack> drops, Location spot, boolean sound, Runnable take) {
-        List<ItemStack> stacks = drops.filter(stack -> stack != null && !stack.isEmpty()).map(ItemStack::clone).toList();
+    private void deliver(Player player, List<ItemStack> drops, Supplier<Location> place, boolean sound, Runnable take) {
         if (isMainThread()) {
             take.run();
-            stacks.forEach(stack -> giveOrDrop(player, stack, sound));
+            for (ItemStack stack : drops) giveOrDrop(player, stack, sound);
         } else {
             UUID playerId = player.getUniqueId();
-            if (later(() -> stacks.forEach(stack -> giveLater(playerId, stack, spot, sound)))) {
+            Location spot = place.get();
+            if (later(() -> drops.forEach(stack -> giveLater(playerId, stack, spot, sound)))) {
                 take.run();
             }
         }
@@ -301,8 +303,13 @@ public class SHTPDrops extends JavaPlugin implements Listener, CommandExecutor {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockDropItem(BlockDropItemEvent event) {
         if (shouldCancelEvent(event.getPlayer(), event.getBlockState().getType())) return;
-        deliver(event.getPlayer(), event.getItems().stream().map(Item::getItemStack), event.getBlock().getLocation(), true,
-            () -> event.setCancelled(true));
+        // Passe à chaque bloc cassé, donc sans copie : l'événement annulé, ces objets n'entrent jamais dans le monde
+        List<ItemStack> drops = new ArrayList<>(event.getItems().size());
+        for (Item item : event.getItems()) {
+            ItemStack stack = item.getItemStack();
+            if (!stack.isEmpty()) drops.add(stack);
+        }
+        deliver(event.getPlayer(), drops, event.getBlock()::getLocation, true, () -> event.setCancelled(true));
     }
 
     /** Vrai quand les drops de ce bloc (null : butin d'une créature) ne vont pas dans l'inventaire de ce joueur. */
