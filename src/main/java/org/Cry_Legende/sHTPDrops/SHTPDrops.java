@@ -2,6 +2,8 @@ package org.Cry_Legende.sHTPDrops;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.Cry_Legende.socle.FichierConfig;
+import org.Cry_Legende.socle.NomsJeu;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;

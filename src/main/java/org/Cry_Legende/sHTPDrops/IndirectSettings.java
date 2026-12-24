@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHTPDrops;
 
+import org.Cry_Legende.socle.NomsJeu;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.EntityType;
 
